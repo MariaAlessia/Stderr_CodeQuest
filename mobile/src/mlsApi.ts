@@ -25,11 +25,8 @@ type PeerChannelMap = Record<string, { group_id: string; epoch: number }>;
 
 function apiUrl() {
   const url = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!url || !/^https?:\/\/[^/]+/.test(url)) {
-    throw new Error('Configurează adresa serverului în EXPO_PUBLIC_API_URL.');
-  }
-  if (!__DEV__ && !url.startsWith('https://')) {
-    throw new Error('Serverul trebuie să folosească HTTPS.');
+  if (!url || !/^https:\/\/[^/]+/.test(url)) {
+    throw new Error('Configurează o adresă HTTPS validă în EXPO_PUBLIC_API_URL.');
   }
   return url;
 }

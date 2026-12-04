@@ -6,11 +6,8 @@ type Credentials = { username: string; password: string };
 
 function apiUrl() {
   const url = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!url || !/^https?:\/\/[^/]+/.test(url)) {
-    throw new Error('Configureaza adresa serverului in EXPO_PUBLIC_API_URL.');
-  }
-  if (!__DEV__ && !url.startsWith('https://')) {
-    throw new Error('Serverul trebuie sa foloseasca HTTPS.');
+  if (!url || !/^https:\/\/[^/]+/.test(url)) {
+    throw new Error('Configureaza o adresa HTTPS valida in EXPO_PUBLIC_API_URL.');
   }
   return url;
 }
