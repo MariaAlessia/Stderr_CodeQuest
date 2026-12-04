@@ -1,24 +1,107 @@
-from argon2 import PasswordHasher
+import base64
+from datetime import timedelta
+import os
+from pathlib import Path
+import secrets
+
+from argon2 import PasswordHasher, Type
+from argon2.exceptions import VerifyMismatchError
+from dotenv import load_dotenv, set_key
 from fastapi import APIRouter, Depends, HTTPException
+import jwt
+from nacl.bindings import (
+    crypto_aead_xchacha20poly1305_ietf_KEYBYTES,
+    crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
+    crypto_aead_xchacha20poly1305_ietf_decrypt,
+    crypto_aead_xchacha20poly1305_ietf_encrypt,
+)
+from nacl.exceptions import CryptoError
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
-from database import User, get_session
-import os
-from datetime import timedelta
+from sqlmodel import Session, select
 
-import jwt
-from argon2.exceptions import VerifyMismatchError
-from dotenv import load_dotenv
-from sqlmodel import select
+from database import User, get_session, now
 
-from database import now
+ENV_PATH = Path(__file__).with_name(".env")
 
-router = APIRouter(prefix = "/auth", tags = ["auth"])
-hasher = PasswordHasher()
-load_dotenv()
+router = APIRouter(prefix="/auth", tags=["auth"])
+hasher = PasswordHasher(type=Type.ID)
+load_dotenv(ENV_PATH)
+
 JWT_SECRET = os.environ["JWT_SECRET"]
+PASSWORD_PEPPER = bytes.fromhex(os.environ["PASSWORD_PEPPER"])
+if len(PASSWORD_PEPPER) != crypto_aead_xchacha20poly1305_ietf_KEYBYTES:
+    raise ValueError(
+        f"PASSWORD_PEPPER must be {crypto_aead_xchacha20poly1305_ietf_KEYBYTES} bytes "
+        f"({crypto_aead_xchacha20poly1305_ietf_KEYBYTES * 2} hex chars)"
+    )
+
 DUMMY_HASH = hasher.hash("parola-inexistenta")
+
+
+def _encrypt_hash(argon_hash: bytes, username: str, pepper: bytes) -> str:
+    nonce = os.urandom(crypto_aead_xchacha20poly1305_ietf_NPUBBYTES)
+    aad = username.encode("utf-8")
+    ciphertext = crypto_aead_xchacha20poly1305_ietf_encrypt(
+        argon_hash, aad, nonce, pepper
+    )
+    return base64.b64encode(nonce + ciphertext).decode("ascii")
+
+
+def _decrypt_hash(stored_hash: str, username: str, pepper: bytes) -> bytes:
+    raw = base64.b64decode(stored_hash, validate=True)
+    if len(raw) <= crypto_aead_xchacha20poly1305_ietf_NPUBBYTES:
+        raise ValueError("Stored password hash is too short")
+    nonce = raw[:crypto_aead_xchacha20poly1305_ietf_NPUBBYTES]
+    ciphertext = raw[crypto_aead_xchacha20poly1305_ietf_NPUBBYTES:]
+    aad = username.encode("utf-8")
+    return crypto_aead_xchacha20poly1305_ietf_decrypt(ciphertext, aad, nonce, pepper)
+
+
+def hash_password(password: str, username: str) -> str:
+    """Hash a password with Argon2id, then encrypt the hash with XChaCha20-Poly1305."""
+    argon_hash = hasher.hash(password).encode("utf-8")
+    return _encrypt_hash(argon_hash, username, PASSWORD_PEPPER)
+
+
+def verify_password(stored_hash: str, password: str, username: str) -> bool:
+    """Decrypt the stored Argon2id hash with XChaCha20-Poly1305 and verify the password."""
+    try:
+        argon_hash = _decrypt_hash(stored_hash, username, PASSWORD_PEPPER).decode("utf-8")
+        return hasher.verify(argon_hash, password)
+    except (ValueError, UnicodeDecodeError, CryptoError, VerifyMismatchError):
+        return False
+
+
+def rotate_pepper(
+    session: Session, env_path: str | os.PathLike | None = ENV_PATH
+) -> str:
+    """Generate a new pepper, re-encrypt all user hashes with it, and discard the old pepper."""
+    global PASSWORD_PEPPER
+
+    old_pepper = PASSWORD_PEPPER
+    new_pepper = secrets.token_bytes(crypto_aead_xchacha20poly1305_ietf_KEYBYTES)
+    new_pepper_hex = new_pepper.hex()
+
+    users = session.exec(select(User)).all()
+    for user in users:
+        argon_hash = _decrypt_hash(user.password_hash, user.username, old_pepper)
+        user.password_hash = _encrypt_hash(argon_hash, user.username, new_pepper)
+        session.add(user)
+
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+    PASSWORD_PEPPER = new_pepper
+    os.environ["PASSWORD_PEPPER"] = new_pepper_hex
+    if env_path is not None and Path(env_path).exists():
+        set_key(str(env_path), "PASSWORD_PEPPER", new_pepper_hex)
+    del old_pepper
+
+    return new_pepper_hex
 
 class RegisterRequest(BaseModel):
     username: str = Field(min_length = 3, max_length = 32)
@@ -30,13 +113,14 @@ class UserResponse(BaseModel):
     id: int
     username: str
 
-@router.post("/register", response_model = UserResponse, status_code = 201)
+@router.post("/register", response_model=UserResponse, status_code=201)
 def register(data: RegisterRequest, session: Session = Depends(get_session)):
+    username = data.username.lower()
     user = User(
-        username = data.username.lower(),
-        password_hash = hasher.hash(data.password),
-        public_key = data.public_key,
-        signing_key = data.signing_key,
+        username=username,
+        password_hash=hash_password(data.password, username),
+        public_key=data.public_key,
+        signing_key=data.signing_key,
     )
     session.add(user)
 
@@ -61,17 +145,20 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-@router.post("/login", response_model = TokenResponse)
+@router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, session: Session = Depends(get_session)):
-    query = select(User).where(User.username == data.username.lower())
+    username = data.username.lower()
+    query = select(User).where(User.username == username)
     user = session.exec(query).first()
-    
-    try:
-        hasher.verify(user.password_hash if user else DUMMY_HASH, data.password)
-        valid = user is not None
 
-    except VerifyMismatchError:
+    if user is None:
+        try:
+            hasher.verify(DUMMY_HASH, data.password)
+        except VerifyMismatchError:
+            pass
         valid = False
+    else:
+        valid = verify_password(user.password_hash, data.password, username)
 
     if not valid:
         raise HTTPException(status_code = 401, detail = "Invalid username or password")
