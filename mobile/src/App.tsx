@@ -9,9 +9,12 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 import { type AuthMode, AuthScreen } from './AuthScreen';
 import { AuthButton, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
+import { TasksScreen } from './TasksScreen';
 
 export default function App() {
   const [authHistory, setAuthHistory] = useState<AuthMode[]>([]);
+  const [registeredUsername, setRegisteredUsername] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const authMode = authHistory[authHistory.length - 1];
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -21,14 +24,31 @@ export default function App() {
   });
 
   const goBack = useCallback(() => {
+    setRegisteredUsername(null);
     setAuthHistory(history => history.slice(0, -1));
   }, []);
 
+  const closeTasks = useCallback(() => {
+    setAccessToken(null);
+  }, []);
+
   function openAuth(mode: AuthMode) {
+    setRegisteredUsername(null);
     setAuthHistory(history => {
       const previousIndex = history.indexOf(mode);
       return previousIndex === -1 ? [...history, mode] : history.slice(0, previousIndex + 1);
     });
+  }
+
+  function onRegistered(username: string) {
+    setRegisteredUsername(username);
+    setAuthHistory(['login']);
+  }
+
+  function onAuthenticated(token: string) {
+    setAccessToken(token);
+    setRegisteredUsername(null);
+    setAuthHistory([]);
   }
 
   if (!fontsLoaded && !fontError) {
@@ -38,8 +58,18 @@ export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="dark" />
-      {authMode ? (
-        <AuthScreen key={authMode} mode={authMode} onBack={goBack} onOpen={openAuth} />
+      {accessToken ? (
+        <TasksScreen onExit={closeTasks} />
+      ) : authMode ? (
+        <AuthScreen
+          key={authMode}
+          mode={authMode}
+          registeredUsername={registeredUsername}
+          onBack={goBack}
+          onOpen={openAuth}
+          onRegistered={onRegistered}
+          onAuthenticated={onAuthenticated}
+        />
       ) : (
         <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
           <View style={styles.main}>

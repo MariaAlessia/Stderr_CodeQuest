@@ -3,11 +3,11 @@ from datetime import timedelta
 import os
 from pathlib import Path
 import secrets
-
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import VerifyMismatchError
 from dotenv import load_dotenv, set_key
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from nacl.bindings import (
     crypto_aead_xchacha20poly1305_ietf_KEYBYTES,
@@ -18,8 +18,9 @@ from nacl.bindings import (
 from nacl.exceptions import CryptoError
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
 
+
+from sqlmodel import Session, select
 from database import User, get_session, now
 
 ENV_PATH = Path(__file__).with_name(".env")
@@ -167,3 +168,23 @@ def login(data: LoginRequest, session: Session = Depends(get_session)):
     token = jwt.encode(payload, JWT_SECRET, algorithm = "HS256")
 
     return TokenResponse(access_token = token)
+
+bearer = HTTPBearer()
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    session: Session = Depends(get_session),
+) -> User:
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms = ["HS256"])
+
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code = 401, detail = "Invalid or expired token")
+
+    user = session.get(User, int(payload["sub"]))
+
+    if user is None:
+        raise HTTPException(status_code = 401, detail = "User not found")
+    
+    return user
