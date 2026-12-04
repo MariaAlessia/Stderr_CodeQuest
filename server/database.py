@@ -138,6 +138,17 @@ class MlsMessage(SQLModel, table = True):
     epoch: int | None = Field(default = None)
     payload: str
     created_at: datetime = Field(default_factory = now)
+
+
+class Notification(SQLModel, table = True):
+    __tablename__ = "notifications"
+
+    id: int | None = Field(default = None, primary_key = True)
+    user_id: int = Field(foreign_key = "users.id", index = True)
+    task_id: int = Field(foreign_key = "tasks.id")
+    type: str
+    read_at: datetime | None = None
+    created_at: datetime = Field(default_factory = now)
     
 
 def create_tables():

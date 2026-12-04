@@ -8,6 +8,7 @@ from keys import router as keys_router
 from mls import router as mls_router
 from users import router as users_router
 from tasks import router as tasks_router
+from notifications import router as notifications_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -21,6 +22,7 @@ app.include_router(groups_router)
 app.include_router(keys_router)
 app.include_router(mls_router)
 app.include_router(tasks_router)
+app.include_router(notifications_router)
 
 @app.get("/health")
 def health():
