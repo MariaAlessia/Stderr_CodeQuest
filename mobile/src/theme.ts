@@ -1,3 +1,5 @@
+import { todayDate } from './taskDeadline';
+
 export const colors = {
   navy: '#182D4F',
   muted: '#52647A',
@@ -48,11 +50,11 @@ export function groupTone(name: string) {
   return groupPalette[identityHash(name) % groupPalette.length];
 }
 
-export function taskStatus(task: { category: string; overdue?: boolean; deadlineAt?: number }, now = Date.now()) {
+export function taskStatus(task: { category: string; deadline: string }, now = new Date()) {
   if (task.category === 'completed') return 'completed';
-  const remaining = task.deadlineAt === undefined ? Infinity : task.deadlineAt - now;
-  if (task.overdue || remaining <= 0) return 'overdue';
-  if (remaining < 24 * 60 * 60 * 1000) return 'dueSoon';
+  const today = todayDate(now);
+  if (task.deadline < today) return 'overdue';
+  if (task.deadline === today) return 'dueSoon';
   return 'active';
 }
 

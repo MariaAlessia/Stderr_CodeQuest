@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { ColorPressable } from './ColorPressable';
 import { corners } from './corners';
+import { formatDeadline } from './taskDeadline';
 import type { Task } from './TasksScreen';
 import { colors, groupTone, identityTone, surfaceShadow, taskStatus, taskTones, workspaceUsername } from './theme';
 import { WorkspaceIcon } from './WorkspaceUI';
@@ -57,7 +58,7 @@ export function TaskDetails({ task, onBack, onComplete }: {
               <View style={[styles.deadline, status !== 'active' && [styles.deadlineBadge, { backgroundColor: deadlineTone.tint }]]}>
                 <WorkspaceIcon name={urgent ? 'clock' : 'calendar'} size={14} color={deadlineColor} />
                 <Text style={[styles.body, styles.assignee, { color: deadlineColor }]}>
-                  {task.deadline === 'Fara termen' ? task.deadline : `Termen: ${task.deadline}`}
+                  Termen: {formatDeadline(task.deadline)}
                 </Text>
               </View>
             </View>
@@ -201,7 +202,7 @@ export function TaskDetails({ task, onBack, onComplete }: {
                       multiline
                       value={note}
                       onChangeText={setNote}
-                      placeholder="Dummy text pentru nota de finalizare."
+                      placeholder="Adauga o observatie"
                       placeholderTextColor={colors.muted}
                       style={styles.noteInput}
                     />

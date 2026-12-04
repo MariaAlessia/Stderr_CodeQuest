@@ -5,6 +5,7 @@ export { workspaceColors };
 
 const icons = {
   back: 'M20 12H4m7-7-7 7 7 7',
+  logout: 'M10 4H5v16h5m5-12 4 4-4 4m4-4H9',
   close: 'm6 6 12 12M18 6 6 18',
   checkCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13 0 3 3 5-6',
   user: 'M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM5 20v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1z',
