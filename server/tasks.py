@@ -82,3 +82,71 @@ def create_task(
     session.commit()
 
     return {"id": task.id}
+
+def utc(value: datetime | None):
+    return value.replace(tzinfo = timezone.utc) if value else None
+
+def task_response(task: Task, user: User, session: Session) -> dict:
+    me = session.get(TaskParticipant, (task.id, user.id))
+    key = session.get(TaskKey, (task.id, user.id))
+    chain = session.exec(select(Assignment).where(Assignment.task_id == task.id).order_by(Assignment.position)).all()
+
+    current = chain[task.current_position - 1]
+    is_my_turn = task.status == "in_progress" and me.position == task.current_position
+    can_delegate = is_my_turn and task.current_position < 3
+
+    if can_delegate and current.to_group_id is not None:
+        can_delegate = session.get(Group, current.to_group_id).owner_id == user.id
+
+    return {
+        "id": task.id,
+        "creator_id": task.creator_id,
+        "ciphertext": task.ciphertext,
+        "nonce": task.nonce,
+        "wrapped_key": key.wrapped_key,
+        "deadline": utc(task.deadline),
+        "status": task.status,
+        "current_position": task.current_position,
+        "my_position": me.position,
+        "can_delegate": can_delegate,
+        "can_complete": is_my_turn,
+        "created_at": utc(task.created_at),
+        "completed_at": utc(task.completed_at),
+        "completed_by": task.completed_by,
+        "chain": [
+            {
+                "position": a.position,
+                "from_user_id": a.from_user_id,
+                "from_group_id": a.from_group_id,
+                "to_user_id": a.to_user_id,
+                "to_group_id": a.to_group_id,
+                "signature": a.signature,
+                "created_at": utc(a.created_at),
+            }
+            for a in chain
+        ],
+    }
+
+@router.get("")
+def list_tasks(
+    current: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    query = (
+        select(Task)
+        .join(TaskParticipant, TaskParticipant.task_id == Task.id)
+        .where(TaskParticipant.user_id == current.id)
+        .order_by(Task.deadline)
+    )
+    return [task_response(task, current, session) for task in session.exec(query).all()]
+
+@router.get("/{task_id}")
+def get_task(
+    task_id: int,
+    current: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    if session.get(TaskParticipant, (task_id, current.id)) is None:
+        raise HTTPException(404, "Task not found")
+    
+    return task_response(session.get(Task, task_id), current, session)
