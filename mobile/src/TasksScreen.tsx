@@ -190,7 +190,7 @@ function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
   );
 }
 
-export function TasksScreen({ onExit }: { onExit: () => void }) {
+export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; onOpenSecurity: () => void }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [{ tasks, notifications }, setWorkspace] = useState({ tasks: sampleTasks, notifications: sampleNotifications });
   const [category, setCategory] = useState<Category>('mine');
@@ -296,6 +296,7 @@ export function TasksScreen({ onExit }: { onExit: () => void }) {
                 style={[styles.avatar, { backgroundColor: identityTone(workspaceUsername).ink }]}
                 onPress={() => Alert.alert('Spatiu demo', undefined, [
                   { text: 'Inchide', style: 'cancel' },
+                  { text: 'Securitate', onPress: onOpenSecurity },
                   { text: 'Inapoi la bun venit', onPress: onExit },
                 ])}
               >

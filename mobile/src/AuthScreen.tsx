@@ -13,9 +13,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { login, register } from './authApi';
+import { authStepStyles } from './AuthStep';
+import { login, register, type TokenResponse } from './authApi';
 import { AuthButton, authColors, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
 import { corners } from './corners';
+import { getPasskeyAdapter, signInWithPasskey } from './passkeys';
 
 export type AuthMode = 'login' | 'register';
 
@@ -42,16 +44,17 @@ function AuthIcon({ name }: { name: keyof typeof iconPaths }) {
   );
 }
 
-export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegistered, onAuthenticated }: {
+export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegistered, onLogin }: {
   mode: AuthMode;
   registeredUsername: string | null;
   onBack: () => void;
   onOpen: (mode: AuthMode) => void;
   onRegistered: (username: string) => void;
-  onAuthenticated: (accessToken: string) => void;
+  onLogin: (response: TokenResponse) => void;
 }) {
   const isRegister = mode === 'register';
-  const title = isRegister ? 'Creează cont' : 'Autentificare';
+  const passkeyAdapter = getPasskeyAdapter();
+  const title = isRegister ? 'Creeaza cont' : 'Autentificare';
   const [username, setUsername] = useState(registeredUsername ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -79,13 +82,13 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
     const passwordLength = [...password].length;
 
     if (usernameLength < 3 || usernameLength > 32) {
-      setError('Numele de utilizator trebuie să aibă între 3 și 32 de caractere.');
+      setError('Numele de utilizator trebuie sa aiba intre 3 si 32 de caractere.');
       return;
     }
     if (!passwordLength || passwordLength > 128 || (isRegister && passwordLength < 12)) {
       setError(isRegister
-        ? 'Parola trebuie să aibă între 12 și 128 de caractere.'
-        : 'Introdu o parolă de cel mult 128 de caractere.');
+        ? 'Parola trebuie sa aiba intre 12 si 128 de caractere.'
+        : 'Introdu o parola de cel mult 128 de caractere.');
       return;
     }
 
@@ -98,10 +101,27 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
       if (isRegister) {
         onRegistered(await register(credentials));
       } else {
-        onAuthenticated(await login(credentials));
+        onLogin(await login(credentials));
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'A apărut o eroare. Încearcă din nou.');
+      setError(reason instanceof Error ? reason.message : 'A aparut o eroare. Incearca din nou.');
+    } finally {
+      requestInProgress.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function submitPasskey() {
+    if (!passkeyAdapter || requestInProgress.current) return;
+    requestInProgress.current = true;
+    setSubmitting(true);
+    setError('');
+    Keyboard.dismiss();
+    try {
+      const response = await signInWithPasskey(passkeyAdapter, username.trim() || undefined);
+      if (response) onLogin(response);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Autentificarea cu Passkey a esuat.');
     } finally {
       requestInProgress.current = false;
       setSubmitting(false);
@@ -144,7 +164,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
               <View style={styles.form}>
                 {registeredUsername && !error && (
                   <Text accessibilityLiveRegion="polite" style={styles.success}>
-                    Contul a fost creat. Te poți autentifica acum.
+                    Contul a fost creat. Te poti autentifica acum.
                   </Text>
                 )}
                 <View style={styles.field}>
@@ -216,6 +236,23 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
                 <View style={styles.submit}>
                   <AuthButton label={submitting ? 'Se trimite…' : title} onPress={submitting ? undefined : submit} />
                 </View>
+                {!isRegister && (
+                  <View style={authStepStyles.field}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!passkeyAdapter || submitting}
+                      onPress={submitPasskey}
+                      style={[authStepStyles.secondary, (!passkeyAdapter || submitting) && authStepStyles.disabled]}
+                    >
+                      <Text style={authStepStyles.secondaryText}>Autentificare cu Passkey</Text>
+                    </Pressable>
+                    {!passkeyAdapter && (
+                      <Text style={authStyles.subtitle}>
+                        Passkey este disponibil intr-o versiune de dezvoltare compatibila.
+                      </Text>
+                    )}
+                  </View>
+                )}
               </View>
 
               <AuthPrompt

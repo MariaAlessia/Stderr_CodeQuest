@@ -8,13 +8,18 @@ import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 import { type AuthMode, AuthScreen } from './AuthScreen';
+import type { TokenResponse } from './authApi';
 import { AuthButton, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
+import { PasskeySettings } from './PasskeySettings';
 import { TasksScreen } from './TasksScreen';
+import { type PendingAuth, TwoFactorScreen } from './TwoFactorScreen';
 
 export default function App() {
   const [authHistory, setAuthHistory] = useState<AuthMode[]>([]);
   const [registeredUsername, setRegisteredUsername] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [pendingAuth, setPendingAuth] = useState<PendingAuth | null>(null);
+  const [securityOpen, setSecurityOpen] = useState(false);
   const authMode = authHistory[authHistory.length - 1];
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -29,7 +34,14 @@ export default function App() {
   }, []);
 
   const closeTasks = useCallback(() => {
+    setSecurityOpen(false);
     setAccessToken(null);
+  }, []);
+
+  const cancelTwoFactor = useCallback(() => {
+    setPendingAuth(null);
+    setRegisteredUsername(null);
+    setAuthHistory(['login']);
   }, []);
 
   function openAuth(mode: AuthMode) {
@@ -46,9 +58,22 @@ export default function App() {
   }
 
   function onAuthenticated(token: string) {
+    setPendingAuth(null);
     setAccessToken(token);
     setRegisteredUsername(null);
     setAuthHistory([]);
+  }
+
+  function onLogin(response: TokenResponse) {
+    if (response.requires_2fa_setup && response.access_token) {
+      setPendingAuth({ kind: 'setup', token: response.access_token });
+    } else if (response.requires_2fa && response.challenge_token) {
+      setPendingAuth({ kind: 'verify', token: response.challenge_token });
+    } else if (!response.requires_2fa_setup && !response.requires_2fa && response.access_token) {
+      onAuthenticated(response.access_token);
+    } else {
+      throw new Error('Serverul nu a confirmat pasul de autentificare.');
+    }
   }
 
   if (!fontsLoaded && !fontError) {
@@ -59,7 +84,17 @@ export default function App() {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="dark" />
       {accessToken ? (
-        <TasksScreen onExit={closeTasks} />
+        <>
+          <TasksScreen onExit={closeTasks} onOpenSecurity={() => setSecurityOpen(true)} />
+          {securityOpen && <PasskeySettings accessToken={accessToken} onClose={() => setSecurityOpen(false)} />}
+        </>
+      ) : pendingAuth ? (
+        <TwoFactorScreen
+          pending={pendingAuth}
+          onCancel={cancelTwoFactor}
+          onSetup={token => setPendingAuth({ kind: 'setup', token })}
+          onAuthenticated={onAuthenticated}
+        />
       ) : authMode ? (
         <AuthScreen
           key={authMode}
@@ -68,7 +103,7 @@ export default function App() {
           onBack={goBack}
           onOpen={openAuth}
           onRegistered={onRegistered}
-          onAuthenticated={onAuthenticated}
+          onLogin={onLogin}
         />
       ) : (
         <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
