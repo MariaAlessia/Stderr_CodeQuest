@@ -20,6 +20,7 @@ class User(SQLModel, table = True):
     last_totp_step: int | None = Field(default = None)
     totp_failed_attempts: int = Field(default = 0)
     recovery_failed_attempts: int = Field(default = 0)
+    pending_challenge_jti: str | None = Field(default = None)
     created_at: datetime = Field(default_factory = now)
 
 
@@ -30,6 +31,29 @@ class RecoveryCode(SQLModel, table = True):
     user_id: int = Field(foreign_key = "users.id", index = True)
     code_hash: str
     used: bool = Field(default = False)
+    created_at: datetime = Field(default_factory = now)
+
+
+class PasskeyCredential(SQLModel, table = True):
+    __tablename__ = "passkey_credentials"
+
+    id: int | None = Field(default = None, primary_key = True)
+    user_id: int = Field(foreign_key = "users.id", index = True)
+    credential_id: str = Field(unique = True, index = True)
+    public_key: str
+    sign_count: int = Field(default = 0)
+    name: str | None = Field(default = None)
+    created_at: datetime = Field(default_factory = now)
+
+
+class WebAuthnChallenge(SQLModel, table = True):
+    __tablename__ = "webauthn_challenges"
+
+    id: int | None = Field(default = None, primary_key = True)
+    challenge: str = Field(unique = True, index = True)
+    user_id: int | None = Field(default = None, foreign_key = "users.id", index = True)
+    purpose: str
+    expires_at: datetime
     created_at: datetime = Field(default_factory = now)
 
 class Group(SQLModel, table = True):
