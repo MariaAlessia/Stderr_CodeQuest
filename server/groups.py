@@ -8,7 +8,7 @@ router = APIRouter(prefix = "/groups", tags = ["groups"])
 
 
 class GroupRequest(BaseModel):
-    name: str = Field(min_length = 1, max_length = 64)
+    name: str = Field(min_length = 1, max_length = 512)
     member_ids: list[int]
 
 
@@ -55,5 +55,10 @@ def list_groups(
     current: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    groups = session.exec(select(Group)).all()
+    query = (
+        select(Group)
+        .join(GroupMember, GroupMember.group_id == Group.id)
+        .where(GroupMember.user_id == current.id)
+    )
+    groups = session.exec(query).all()
     return [to_response(group, session) for group in groups]

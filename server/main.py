@@ -4,6 +4,8 @@ from auth import UserResponse, get_current_user
 from auth import router as auth_router
 from database import User, create_tables
 from groups import router as groups_router
+from keys import router as keys_router
+from mls import router as mls_router
 from users import router as users_router
 from tasks import router as tasks_router
 
@@ -16,6 +18,8 @@ app = FastAPI(title = "Stderr", lifespan = lifespan)
 app.include_router(auth_router) 
 app.include_router(users_router)
 app.include_router(groups_router)
+app.include_router(keys_router)
+app.include_router(mls_router)
 app.include_router(tasks_router)
 
 @app.get("/health")

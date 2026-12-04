@@ -76,31 +76,21 @@ class Task(SQLModel, table = True):
     creator_id: int = Field(foreign_key = "users.id")
     ciphertext: str
     nonce: str
-    deadline: datetime
-    status: str = "in_progress"
-    current_position: int = 1
-    created_at: datetime = Field(default_factory = now)
-    completed_at: datetime | None = None
-    completed_by: int | None = Field(default = None, foreign_key = "users.id")
 
 
 class Assignment(SQLModel, table = True):
     __tablename__ = "assignments"
     __table_args__ = (
-        UniqueConstraint("task_id", "position"),
-        CheckConstraint("position BETWEEN 1 AND 3"),
         CheckConstraint("(to_user_id IS NULL) != (to_group_id IS NULL)"),
     )
 
     id: int | None = Field(default = None, primary_key = True)
-    task_id: int = Field(foreign_key = "tasks.id")
-    position: int
+    task_id: int = Field(foreign_key = "tasks.id", index = True)
     from_user_id: int = Field(foreign_key = "users.id")
-    from_group_id: int | None = Field(default =  None, foreign_key = "groups.id")
+    from_group_id: int | None = Field(default = None, foreign_key = "groups.id")
     to_user_id: int | None = Field(default = None, foreign_key = "users.id")
     to_group_id: int | None = Field(default = None, foreign_key = "groups.id")
     signature: str
-    created_at: datetime = Field(default_factory = now)
 
 
 class TaskParticipant(SQLModel, table = True):
@@ -108,7 +98,6 @@ class TaskParticipant(SQLModel, table = True):
 
     task_id: int = Field(foreign_key = "tasks.id", primary_key = True)
     user_id: int = Field(foreign_key = "users.id", primary_key = True)
-    position: int
 
 
 class TaskKey(SQLModel, table = True):
@@ -117,6 +106,38 @@ class TaskKey(SQLModel, table = True):
     task_id: int = Field(foreign_key = "tasks.id", primary_key = True)
     user_id: int = Field(foreign_key = "users.id", primary_key = True)
     wrapped_key: str
+
+
+class KeyPackage(SQLModel, table = True):
+    __tablename__ = "key_packages"
+
+    id: int | None = Field(default = None, primary_key = True)
+    user_id: int = Field(foreign_key = "users.id", index = True)
+    hash_ref: str = Field(unique = True, index = True)
+    key_package: str
+    ciphersuite: str
+    created_at: datetime = Field(default_factory = now)
+
+
+class MlsGroupEpoch(SQLModel, table = True):
+    __tablename__ = "mls_group_epochs"
+
+    group_id: str = Field(primary_key = True)
+    epoch: int = Field(default = 1)
+    creator_id: int = Field(foreign_key = "users.id")
+
+
+class MlsMessage(SQLModel, table = True):
+    __tablename__ = "mls_messages"
+
+    id: int | None = Field(default = None, primary_key = True)
+    group_id: str = Field(index = True)
+    sender_id: int = Field(foreign_key = "users.id")
+    recipient_id: int = Field(foreign_key = "users.id", index = True)
+    kind: str
+    epoch: int | None = Field(default = None)
+    payload: str
+    created_at: datetime = Field(default_factory = now)
     
 
 def create_tables():

@@ -1,0 +1,9 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["OpenmlsNativeModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.openmlsnative.OpenmlsNativeModule"]
+  }
+}
