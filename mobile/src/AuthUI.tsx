@@ -1,4 +1,5 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { corners } from './corners';
 
 export const authColors = { navy: '#182D4F', muted: '#52647A' };
 
@@ -82,8 +83,7 @@ const styles = StyleSheet.create({
     paddingVertical: 17,
     paddingHorizontal: 24,
     backgroundColor: authColors.navy,
-    borderRadius: 16,
-    borderCurve: 'continuous',
+    ...corners.control,
   },
   buttonLabel: {
     color: '#FFFFFF',

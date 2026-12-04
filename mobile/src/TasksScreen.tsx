@@ -13,14 +13,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
-import { authColors } from './AuthUI';
+import { corners } from './corners';
+import { NotificationsList, sampleNotifications } from './NotificationsList';
+import { workspaceColors, WorkspaceIcon } from './WorkspaceUI';
 
 const colors = {
-  ...authColors,
-  background: '#F5F7FA',
-  border: '#DCE3EB',
-  selected: '#E8EEF6',
+  ...workspaceColors,
   overdue: '#A46524',
 };
 
@@ -80,28 +78,6 @@ const sampleTasks: Task[] = [
   },
 ];
 
-const icons = {
-  plus: 'M12 5v14M5 12h14',
-  chevron: 'm9 6 6 6-6 6',
-  calendar: 'M5 5h14a2 2 0 0 1 2 2v13H3V7a2 2 0 0 1 2-2ZM3 10h18M7 3v4m10-4v4m-5 7h3v3h-3z',
-  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
-  team: 'M14 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2h12ZM11 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 13h5v-2a4 4 0 0 0-4-4m-3-10a3 3 0 1 1 0 6',
-  checked: 'M21 11v1a9 9 0 1 1-5-8m-8 7 4 4L22 5',
-  bell: 'M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8ZM10 20a2 2 0 0 0 4 0',
-};
-
-function TaskIcon({ name, color = colors.muted, size = 18 }: {
-  name: keyof typeof icons;
-  color?: string;
-  size?: number;
-}) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
-      <Path d={icons[name]} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
 function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
   const overdue = task.overdue && task.category !== 'completed';
   const deadlineColor = overdue ? colors.overdue : colors.muted;
@@ -118,36 +94,47 @@ function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
           {task.initials ? (
             <Text style={styles.initials}>{task.initials}</Text>
           ) : (
-            <TaskIcon name="team" color={colors.navy} size={15} />
+            <WorkspaceIcon name="team" color={colors.navy} size={15} />
           )}
         </View>
         <Text style={[styles.label, styles.shrink]}>{task.assignee}</Text>
       </View>
       <View style={styles.deadline}>
-        <TaskIcon name={overdue ? 'clock' : 'calendar'} color={deadlineColor} size={14} />
+        <WorkspaceIcon name={overdue ? 'clock' : 'calendar'} color={deadlineColor} size={14} />
         <Text style={[styles.deadlineText, { color: deadlineColor }, overdue && styles.overdueText]}>
           {overdue ? 'Termen depășit · ' : ''}{task.deadline}
         </Text>
-        <TaskIcon name="chevron" size={16} />
+        <WorkspaceIcon name="chevron" size={16} />
       </View>
     </Pressable>
   );
 }
 
 export function TasksScreen({ onExit }: { onExit: () => void }) {
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState(sampleNotifications);
   const [category, setCategory] = useState<Category>('mine');
   const [tasks, setTasks] = useState(sampleTasks);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
   const visibleTasks = tasks.filter(task => task.category === category);
+  const hasUnread = notifications.some(notification => !notification.read);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onExit();
+      if (showNotifications) {
+        setShowNotifications(false);
+      } else {
+        onExit();
+      }
       return true;
     });
     return () => subscription.remove();
-  }, [onExit]);
+  }, [onExit, showNotifications]);
+
+  function markNotificationRead(id: number) {
+    setNotifications(items => items.map(item => item.id === id ? { ...item, read: true } : item));
+  }
 
   function openTask(task: Task) {
     const close = { text: 'Închide', style: 'cancel' as const };
@@ -202,60 +189,83 @@ export function TasksScreen({ onExit }: { onExit: () => void }) {
               >
                 <Text style={styles.avatarText}>AL</Text>
               </Pressable>
-              <Text accessibilityRole="header" style={styles.pageTitle}>Task-uri</Text>
+              <Text accessibilityRole="header" style={styles.pageTitle}>
+                {showNotifications ? 'Notificări' : 'Task-uri'}
+              </Text>
             </View>
-            <Pressable accessibilityRole="button" style={styles.newButton} onPress={() => {
-              setTitle('');
-              setCreating(true);
-            }}>
-              <TaskIcon name="plus" color="#FFFFFF" />
-              <Text style={styles.buttonText}>Task nou</Text>
-            </Pressable>
-          </View>
-          <View accessibilityRole="tablist" accessibilityLabel="Categorii task-uri" style={styles.tabs}>
-            {categories.map(tab => (
-              <Pressable
-                key={tab.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: category === tab.id }}
-                style={[styles.tab, category === tab.id && styles.selected]}
-                onPress={() => setCategory(tab.id)}
-              >
-                <Text style={[styles.label, styles.tabLabel, category !== tab.id && styles.muted]}>{tab.label}</Text>
+            {!showNotifications && (
+              <Pressable accessibilityRole="button" style={styles.newButton} onPress={() => {
+                setTitle('');
+                setCreating(true);
+              }}>
+                <WorkspaceIcon name="plus" color="#FFFFFF" />
+                <Text style={styles.buttonText}>Task nou</Text>
               </Pressable>
-            ))}
+            )}
           </View>
+          {!showNotifications && (
+            <View accessibilityRole="tablist" accessibilityLabel="Categorii task-uri" style={styles.tabs}>
+              {categories.map(tab => (
+                <Pressable
+                  key={tab.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: category === tab.id }}
+                  style={[styles.tab, category === tab.id && styles.selected]}
+                  onPress={() => setCategory(tab.id)}
+                >
+                  <Text style={[styles.label, styles.tabLabel, category !== tab.id && styles.muted]}>{tab.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
         </View>
       </View>
 
-      <ScrollView key={category} style={styles.list} contentContainerStyle={styles.listContent}>
-        <View style={[styles.contentWidth, styles.cards]}>
-          {visibleTasks.length > 0 ? visibleTasks.map(task => (
-            <TaskCard key={task.id} task={task} onPress={() => openTask(task)} />
-          )) : (
-            <Text style={styles.empty}>
-              {category === 'completed' ? 'Nu ai task-uri finalizate.' : 'Nu ai task-uri în această categorie.'}
-            </Text>
+      <ScrollView key={showNotifications ? 'notifications' : category} style={styles.list} contentContainerStyle={styles.listContent}>
+        <View style={styles.contentWidth}>
+          {showNotifications ? (
+            <NotificationsList notifications={notifications} onRead={markNotificationRead} />
+          ) : (
+            <View style={styles.cards}>
+              {visibleTasks.length > 0 ? visibleTasks.map(task => (
+                <TaskCard key={task.id} task={task} onPress={() => openTask(task)} />
+              )) : (
+                <Text style={styles.empty}>
+                  {category === 'completed' ? 'Nu ai task-uri finalizate.' : 'Nu ai task-uri în această categorie.'}
+                </Text>
+              )}
+            </View>
           )}
         </View>
       </ScrollView>
 
       <SafeAreaView edges={['bottom']} style={styles.footer}>
-        <View style={[styles.contentWidth, styles.navigation]} accessibilityLabel="Navigare principală">
-          <View style={[styles.navItem, styles.selected]} accessibilityLabel="Task-uri, secțiunea curentă" accessible>
-            <TaskIcon name="checked" color={colors.navy} />
-            <Text style={[styles.navLabel, styles.navActive]}>Task-uri</Text>
-          </View>
-          <Pressable accessibilityRole="button" disabled style={styles.navItem}>
-            <TaskIcon name="team" />
+        <View style={[styles.contentWidth, styles.navigation]} accessibilityRole="tablist" accessibilityLabel="Navigare principală">
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: !showNotifications }}
+            style={[styles.navItem, !showNotifications && styles.selected]}
+            onPress={() => setShowNotifications(false)}
+          >
+            <WorkspaceIcon name="checked" color={showNotifications ? colors.muted : colors.navy} />
+            <Text style={[styles.navLabel, !showNotifications && styles.navActive]}>Task-uri</Text>
+          </Pressable>
+          <Pressable accessibilityRole="tab" disabled style={styles.navItem}>
+            <WorkspaceIcon name="team" />
             <Text style={styles.navLabel}>Echipă</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" disabled style={styles.navItem}>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityLabel={hasUnread ? 'Notificări, ai notificări noi' : 'Notificări'}
+            accessibilityState={{ selected: showNotifications }}
+            style={[styles.navItem, showNotifications && styles.selected]}
+            onPress={() => setShowNotifications(true)}
+          >
             <View>
-              <TaskIcon name="bell" />
-              <View style={styles.dot} />
+              <WorkspaceIcon name="bell" color={showNotifications ? colors.navy : colors.muted} />
+              {hasUnread && <View style={styles.dot} />}
             </View>
-            <Text style={styles.navLabel}>Notificări</Text>
+            <Text style={[styles.navLabel, showNotifications && styles.navActive]}>Notificări</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -329,8 +339,7 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 16,
-    borderCurve: 'continuous',
+    ...corners.control,
     backgroundColor: colors.navy,
   },
   buttonText: { fontFamily: 'Inter_600SemiBold', fontSize: 14, lineHeight: 18, color: '#FFFFFF' },
@@ -339,8 +348,7 @@ const styles = StyleSheet.create({
     gap: 6,
     padding: 4,
     borderWidth: 1,
-    borderRadius: 16,
-    borderCurve: 'continuous',
+    ...corners.control,
     borderColor: colors.border,
     backgroundColor: '#FFFFFF',
     overflow: 'hidden',
@@ -352,8 +360,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     paddingVertical: 6,
-    borderRadius: 11,
-    borderCurve: 'continuous',
+    ...corners.tab,
   },
   tabLabel: { textAlign: 'center' },
   selected: { backgroundColor: colors.selected },
@@ -375,8 +382,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 18,
-    borderCurve: 'continuous',
+    ...corners.card,
     overflow: 'hidden',
   },
   cardTitleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
@@ -390,8 +396,7 @@ const styles = StyleSheet.create({
   },
   badge: {
     flexShrink: 0,
-    borderRadius: 8,
-    borderCurve: 'continuous',
+    ...corners.badge,
     backgroundColor: colors.selected,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -407,8 +412,7 @@ const styles = StyleSheet.create({
   assigneeIcon: {
     width: 24,
     height: 24,
-    borderRadius: 8,
-    borderCurve: 'continuous',
+    ...corners.badge,
     backgroundColor: colors.selected,
     alignItems: 'center',
     justifyContent: 'center',
@@ -442,8 +446,7 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingHorizontal: 4,
     paddingVertical: 4,
-    borderRadius: 14,
-    borderCurve: 'continuous',
+    ...corners.tab,
   },
   navLabel: {
     fontFamily: 'Inter_500Medium',
@@ -474,14 +477,12 @@ const styles = StyleSheet.create({
     maxWidth: 380,
     padding: 20,
     gap: 16,
-    borderRadius: 24,
-    borderCurve: 'continuous',
+    ...corners.dialog,
     backgroundColor: '#FFFFFF',
   },
   titleField: {
     borderWidth: 1,
-    borderRadius: 16,
-    borderCurve: 'continuous',
+    ...corners.control,
     borderColor: colors.border,
     overflow: 'hidden',
   },
