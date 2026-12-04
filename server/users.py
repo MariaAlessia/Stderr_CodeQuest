@@ -12,6 +12,7 @@ class PublicUser(BaseModel):
     username: str
     public_key: str
     signing_key: str
+    is_agent: bool
 
 
 @router.get("", response_model = list[PublicUser])

@@ -12,6 +12,7 @@ from dotenv import load_dotenv, set_key
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
+from audit import log
 from nacl.bindings import (
     crypto_aead_xchacha20poly1305_ietf_KEYBYTES,
     crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
@@ -305,14 +306,19 @@ def login(data: LoginRequest, session: Session = Depends(get_session)):
     if user is None:
         try:
             hasher.verify(DUMMY_HASH, data.password)
+            
         except VerifyMismatchError:
             pass
         valid = False
+
     else:
         valid = verify_password(user.password_hash, data.password, username)
 
     if not valid:
         raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    log(session, user.id, "login_password_ok")
+    session.commit()
 
     return _issue_session_response(user, session)
 

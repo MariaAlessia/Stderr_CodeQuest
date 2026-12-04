@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from sqlmodel import Field, Session, SQLModel, create_engine
 from sqlalchemy import CheckConstraint, UniqueConstraint
 
@@ -22,6 +22,7 @@ class User(SQLModel, table = True):
     recovery_failed_attempts: int = Field(default = 0)
     pending_challenge_jti: str | None = Field(default = None)
     created_at: datetime = Field(default_factory = now)
+    is_agent: bool = False
 
 
 class RecoveryCode(SQLModel, table = True):
@@ -149,7 +150,17 @@ class Notification(SQLModel, table = True):
     type: str
     read_at: datetime | None = None
     created_at: datetime = Field(default_factory = now)
-    
+
+class AuditLog(SQLModel, table = True):
+    __tablename__ = "audit_log"
+
+    id: int | None = Field(default = None, primary_key = True)
+    actor_id: int | None = Field(default = None, foreign_key = "users.id")
+    group_id: int | None = Field(default = None, foreign_key = "groups.id")
+    task_id: int | None = Field(default = None, foreign_key = "tasks.id")
+    action: str
+    created_at: datetime = Field(default_factory = now)
+
 
 def create_tables():
     SQLModel.metadata.create_all(engine)
