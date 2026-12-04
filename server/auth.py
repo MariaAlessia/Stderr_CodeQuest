@@ -6,13 +6,12 @@ from sqlmodel import Session
 from database import User, get_session
 import os
 from datetime import timedelta
-
 import jwt
 from argon2.exceptions import VerifyMismatchError
 from dotenv import load_dotenv
 from sqlmodel import select
-
 from database import now
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter(prefix = "/auth", tags = ["auth"])
 hasher = PasswordHasher()
@@ -80,3 +79,23 @@ def login(data: LoginRequest, session: Session = Depends(get_session)):
     token = jwt.encode(payload, JWT_SECRET, algorithm = "HS256")
 
     return TokenResponse(access_token = token)
+
+bearer = HTTPBearer()
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    session: Session = Depends(get_session),
+) -> User:
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=["HS256"])
+
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    user = session.get(User, int(payload["sub"]))
+
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    
+    return user
