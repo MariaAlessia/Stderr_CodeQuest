@@ -5,13 +5,15 @@ import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 import { type AuthMode, AuthScreen } from './AuthScreen';
-import { AuthButton, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
+import { AuthButton, authColors, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
+import { TasksScreen } from './TasksScreen';
 
 export default function App() {
   const [authHistory, setAuthHistory] = useState<AuthMode[]>([]);
+  const [showTasks, setShowTasks] = useState(false);
   const authMode = authHistory[authHistory.length - 1];
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -23,6 +25,8 @@ export default function App() {
   const goBack = useCallback(() => {
     setAuthHistory(history => history.slice(0, -1));
   }, []);
+
+  const closeTasks = useCallback(() => setShowTasks(false), []);
 
   function openAuth(mode: AuthMode) {
     setAuthHistory(history => {
@@ -38,7 +42,9 @@ export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="dark" />
-      {authMode ? (
+      {showTasks ? (
+        <TasksScreen onExit={closeTasks} />
+      ) : authMode ? (
         <AuthScreen key={authMode} mode={authMode} onBack={goBack} onOpen={openAuth} />
       ) : (
         <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
@@ -61,6 +67,9 @@ export default function App() {
                 label="Creează cont"
                 onPress={() => openAuth('register')}
               />
+              <Pressable accessibilityRole="link" onPress={() => setShowTasks(true)} style={styles.demoLink}>
+                <Text style={styles.demoLabel}>Vezi task-urile demo</Text>
+              </Pressable>
             </View>
           </View>
         </ScrollView>
@@ -97,5 +106,16 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     paddingTop: 8,
     gap: 15.5,
+  },
+  demoLink: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  demoLabel: {
+    color: authColors.navy,
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 14,
+    textAlign: 'center',
   },
 });
