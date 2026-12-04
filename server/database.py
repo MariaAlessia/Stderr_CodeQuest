@@ -16,6 +16,20 @@ class User(SQLModel, table = True):
     signing_key: str
     created_at: datetime = Field(default_factory = now)
 
+class Group(SQLModel, table = True):
+    __tablename__ = "groups"
+
+    id: int | None = Field(default = None, primary_key = True)
+    name: str
+    owner_id: int = Field(foreign_key = "users.id")
+
+class GroupMembers(SQLModel, table = True):
+    __tablename__ = "group_members"
+
+    group_id: int = Field(foreign_key = "groups.id", primary_key = True)
+    user_id: int = Field(foreign_key = "users.id", primary_key = True)
+    
+
 def create_tables():
     SQLModel.metadata.create_all(engine)
 
