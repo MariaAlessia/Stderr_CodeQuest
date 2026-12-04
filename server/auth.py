@@ -1,8 +1,10 @@
 import base64
 from datetime import timedelta
+import hmac
 import os
 from pathlib import Path
 import secrets
+import time
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import VerifyMismatchError
 from dotenv import load_dotenv, set_key
@@ -16,14 +18,34 @@ from nacl.bindings import (
     crypto_aead_xchacha20poly1305_ietf_encrypt,
 )
 from nacl.exceptions import CryptoError
+import pyotp
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
-
-
 from sqlmodel import Session, select
-from database import User, get_session, now
+
+from database import RecoveryCode, User, get_session, now
 
 ENV_PATH = Path(__file__).with_name(".env")
+MAX_2FA_ATTEMPTS = 5
+RECOVERY_CODE_COUNT = 10
+_RECOVERY_WORDS = (
+    "acorn", "amber", "anchor", "anvil", "apple", "apron", "arrow", "aspen",
+    "atlas", "badge", "baker", "bamboo", "banjo", "barley", "barrel", "basil",
+    "beacon", "beaver", "bison", "blade", "blazer", "bloom", "boulder", "branch",
+    "breeze", "brick", "bridge", "brook", "bucket", "button", "cabin", "cactus",
+    "camel", "candle", "canyon", "carbon", "carpet", "castle", "cedar", "chalk",
+    "cherry", "chisel", "cider", "clover", "cobalt", "coffee", "copper", "coral",
+    "coyote", "crane", "crater", "creek", "cricket", "crown", "crystal", "cypress",
+    "dagger", "daisy", "delta", "desert", "diamond", "dolphin", "dragon", "drizzle",
+    "eagle", "ember", "emerald", "engine", "falcon", "feather", "fennel", "ferry",
+    "flannel", "flint", "forest", "fossil", "frost", "galaxy", "garden", "garnet",
+    "geyser", "glacier", "granite", "gravel", "griffin", "harbor", "harvest", "hazel",
+    "helmet", "heron", "hickory", "hollow", "horizon", "island", "ivory", "jacket",
+    "jaguar", "jasper", "juniper", "kayak", "kettle", "kingdom", "kitten", "lantern",
+    "laurel", "lemon", "leopard", "lichen", "linden", "lizard", "lobster", "lotus",
+    "lumber", "magnet", "mango", "maple", "marble", "meadow", "melon", "meteor",
+    "mint", "mirror", "muffin", "mulberry", "nebula", "nectar", "needle", "nickel",
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 hasher = PasswordHasher(type=Type.ID)
@@ -37,41 +59,93 @@ if len(PASSWORD_PEPPER) != crypto_aead_xchacha20poly1305_ietf_KEYBYTES:
         f"({crypto_aead_xchacha20poly1305_ietf_KEYBYTES * 2} hex chars)"
     )
 
+TOTP_KEY = bytes.fromhex(os.environ["TOTP_KEY"])
+if len(TOTP_KEY) != crypto_aead_xchacha20poly1305_ietf_KEYBYTES:
+    raise ValueError(
+        f"TOTP_KEY must be {crypto_aead_xchacha20poly1305_ietf_KEYBYTES} bytes "
+        f"({crypto_aead_xchacha20poly1305_ietf_KEYBYTES * 2} hex chars)"
+    )
+
 DUMMY_HASH = hasher.hash("parola-inexistenta")
 
 
-def _encrypt_hash(argon_hash: bytes, username: str, pepper: bytes) -> str:
+def _encrypt_value(plaintext: bytes, aad: str, key: bytes) -> str:
     nonce = os.urandom(crypto_aead_xchacha20poly1305_ietf_NPUBBYTES)
-    aad = username.encode("utf-8")
     ciphertext = crypto_aead_xchacha20poly1305_ietf_encrypt(
-        argon_hash, aad, nonce, pepper
+        plaintext, aad.encode("utf-8"), nonce, key
     )
     return base64.b64encode(nonce + ciphertext).decode("ascii")
 
 
-def _decrypt_hash(stored_hash: str, username: str, pepper: bytes) -> bytes:
-    raw = base64.b64decode(stored_hash, validate=True)
+def _decrypt_value(stored: str, aad: str, key: bytes) -> bytes:
+    raw = base64.b64decode(stored, validate=True)
     if len(raw) <= crypto_aead_xchacha20poly1305_ietf_NPUBBYTES:
-        raise ValueError("Stored password hash is too short")
+        raise ValueError("Stored ciphertext is too short")
     nonce = raw[:crypto_aead_xchacha20poly1305_ietf_NPUBBYTES]
     ciphertext = raw[crypto_aead_xchacha20poly1305_ietf_NPUBBYTES:]
-    aad = username.encode("utf-8")
-    return crypto_aead_xchacha20poly1305_ietf_decrypt(ciphertext, aad, nonce, pepper)
+    return crypto_aead_xchacha20poly1305_ietf_decrypt(
+        ciphertext, aad.encode("utf-8"), nonce, key
+    )
 
 
 def hash_password(password: str, username: str) -> str:
     """Hash a password with Argon2id, then encrypt the hash with XChaCha20-Poly1305."""
     argon_hash = hasher.hash(password).encode("utf-8")
-    return _encrypt_hash(argon_hash, username, PASSWORD_PEPPER)
+    return _encrypt_value(argon_hash, username, PASSWORD_PEPPER)
 
 
 def verify_password(stored_hash: str, password: str, username: str) -> bool:
     """Decrypt the stored Argon2id hash with XChaCha20-Poly1305 and verify the password."""
     try:
-        argon_hash = _decrypt_hash(stored_hash, username, PASSWORD_PEPPER).decode("utf-8")
+        argon_hash = _decrypt_value(stored_hash, username, PASSWORD_PEPPER).decode("utf-8")
         return hasher.verify(argon_hash, password)
     except (ValueError, UnicodeDecodeError, CryptoError, VerifyMismatchError):
         return False
+
+
+def _encrypt_totp_secret(secret: str, username: str, key: bytes = TOTP_KEY) -> str:
+    return _encrypt_value(secret.encode("utf-8"), f"totp:{username}", key)
+
+
+def _decrypt_totp_secret(stored: str, username: str, key: bytes = TOTP_KEY) -> str:
+    return _decrypt_value(stored, f"totp:{username}", key).decode("utf-8")
+
+
+def _verify_totp_code(user: User, code: str) -> bool:
+    """Verify a 6-digit TOTP code with +-1 step drift and replay protection."""
+    normalized = code.strip()
+    if len(normalized) != 6 or not normalized.isdigit() or not user.totp_secret:
+        return False
+
+    try:
+        secret = _decrypt_totp_secret(user.totp_secret, user.username, TOTP_KEY)
+    except (ValueError, UnicodeDecodeError, CryptoError):
+        return False
+
+    totp = pyotp.TOTP(secret)
+    current_step = int(time.time()) // 30
+    for step in (current_step - 1, current_step, current_step + 1):
+        if user.last_totp_step is not None and step <= user.last_totp_step:
+            continue
+        if hmac.compare_digest(totp.at(step * 30), normalized):
+            user.last_totp_step = step
+            return True
+    return False
+
+
+def _create_token(user_id: int, scope: str, expires_delta: timedelta) -> str:
+    payload = {"sub": str(user_id), "scope": scope, "exp": now() + expires_delta}
+    return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def _decode_token(token: str, expected_scope: str) -> int:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        if payload.get("scope") != expected_scope:
+            raise HTTPException(status_code=401, detail="Invalid token scope")
+        return int(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
 
 
 def rotate_pepper(
@@ -86,8 +160,8 @@ def rotate_pepper(
 
     users = session.exec(select(User)).all()
     for user in users:
-        argon_hash = _decrypt_hash(user.password_hash, user.username, old_pepper)
-        user.password_hash = _encrypt_hash(argon_hash, user.username, new_pepper)
+        argon_hash = _decrypt_value(user.password_hash, user.username, old_pepper)
+        user.password_hash = _encrypt_value(argon_hash, user.username, new_pepper)
         session.add(user)
 
     try:
@@ -99,10 +173,25 @@ def rotate_pepper(
     PASSWORD_PEPPER = new_pepper
     os.environ["PASSWORD_PEPPER"] = new_pepper_hex
     if env_path is not None and Path(env_path).exists():
-        set_key(str(env_path), "PASSWORD_PEPPER", new_pepper_hex)
+        set_key(str(env_path), "PASSWORD_PEPPER", new_pepper_hex, quote_mode="never")
     del old_pepper
 
     return new_pepper_hex
+
+
+def _generate_recovery_codes() -> list[str]:
+    return [
+        "-".join(secrets.choice(_RECOVERY_WORDS) for _ in range(4))
+        for _ in range(RECOVERY_CODE_COUNT)
+    ]
+
+
+def _clear_recovery_codes(session: Session, user_id: int) -> None:
+    existing = session.exec(
+        select(RecoveryCode).where(RecoveryCode.user_id == user_id)
+    ).all()
+    for row in existing:
+        session.delete(row)
 
 class RegisterRequest(BaseModel):
     username: str = Field(min_length = 3, max_length = 32)
@@ -142,8 +231,10 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str
+    access_token: str | None = None
     token_type: str = "bearer"
+    requires_2fa: bool = False
+    challenge_token: str | None = None
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -162,12 +253,17 @@ def login(data: LoginRequest, session: Session = Depends(get_session)):
         valid = verify_password(user.password_hash, data.password, username)
 
     if not valid:
-        raise HTTPException(status_code = 401, detail = "Invalid username or password")
-    
-    payload = {"sub": str(user.id), "exp": now() + timedelta(hours = 1)}
-    token = jwt.encode(payload, JWT_SECRET, algorithm = "HS256")
+        raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    return TokenResponse(access_token = token)
+    if user.totp_enabled:
+        challenge_token = _create_token(
+            user.id, scope="2fa_pending", expires_delta=timedelta(minutes=5)
+        )
+        return TokenResponse(requires_2fa=True, challenge_token=challenge_token)
+
+    token = _create_token(user.id, scope="access", expires_delta=timedelta(hours=1))
+    return TokenResponse(access_token=token)
+
 
 bearer = HTTPBearer()
 
@@ -176,15 +272,210 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
     session: Session = Depends(get_session),
 ) -> User:
-    try:
-        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms = ["HS256"])
-
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code = 401, detail = "Invalid or expired token")
-
-    user = session.get(User, int(payload["sub"]))
-
+    user_id = _decode_token(credentials.credentials, expected_scope="access")
+    user = session.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code = 401, detail = "User not found")
-    
+        raise HTTPException(status_code=401, detail="User not found")
     return user
+
+
+class TOTPSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class TOTPCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+
+
+class TOTPVerifyLoginRequest(BaseModel):
+    challenge_token: str
+    code: str = Field(min_length=6, max_length=6)
+
+
+class TOTPDisableRequest(BaseModel):
+    password: str = Field(max_length=128)
+    code: str = Field(min_length=6, max_length=6)
+
+
+class TOTPConfirmResponse(BaseModel):
+    totp_enabled: bool
+    recovery_codes: list[str]
+
+
+class TOTPRecoverRequest(BaseModel):
+    challenge_token: str
+    recovery_code: str = Field(min_length=8, max_length=128)
+
+
+class TOTPStatusResponse(BaseModel):
+    totp_enabled: bool
+
+
+@router.post("/2fa/setup", response_model=TOTPSetupResponse)
+def setup_2fa(
+    user: User = Depends(get_current_user), session: Session = Depends(get_session)
+):
+    if user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is already enabled")
+
+    secret = pyotp.random_base32()
+    user.totp_secret = _encrypt_totp_secret(secret, user.username)
+    user.totp_enabled = False
+    user.last_totp_step = None
+    user.totp_failed_attempts = 0
+    session.add(user)
+    session.commit()
+
+    otpauth_uri = pyotp.TOTP(secret).provisioning_uri(
+        name=user.username, issuer_name="Stderr"
+    )
+    return TOTPSetupResponse(secret=secret, otpauth_uri=otpauth_uri)
+
+
+@router.post("/2fa/confirm", response_model=TOTPConfirmResponse)
+def confirm_2fa(
+    data: TOTPCodeRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    if user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is already enabled")
+    if not user.totp_secret:
+        raise HTTPException(status_code=400, detail="2FA setup has not been started")
+    if not _verify_totp_code(user, data.code):
+        raise HTTPException(status_code=401, detail="Invalid 2FA code")
+
+    _clear_recovery_codes(session, user.id)
+    recovery_codes = _generate_recovery_codes()
+    for code in recovery_codes:
+        session.add(RecoveryCode(user_id=user.id, code_hash=hasher.hash(code)))
+
+    user.totp_enabled = True
+    user.totp_failed_attempts = 0
+    user.recovery_failed_attempts = 0
+    session.add(user)
+    session.commit()
+    return TOTPConfirmResponse(totp_enabled=True, recovery_codes=recovery_codes)
+
+
+@router.post("/2fa/verify", response_model=TokenResponse)
+def verify_2fa_login(
+    data: TOTPVerifyLoginRequest, session: Session = Depends(get_session)
+):
+    user_id = _decode_token(data.challenge_token, expected_scope="2fa_pending")
+    user = session.get(User, user_id)
+    if user is None or not user.totp_enabled:
+        raise HTTPException(status_code=401, detail="Invalid 2FA challenge")
+    if user.totp_failed_attempts >= MAX_2FA_ATTEMPTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed 2FA attempts; reset 2FA using a recovery code",
+        )
+    if not _verify_totp_code(user, data.code):
+        user.totp_failed_attempts += 1
+        session.add(user)
+        session.commit()
+        if user.totp_failed_attempts >= MAX_2FA_ATTEMPTS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed 2FA attempts; reset 2FA using a recovery code",
+            )
+        raise HTTPException(status_code=401, detail="Invalid 2FA code")
+
+    user.totp_failed_attempts = 0
+    session.add(user)
+    session.commit()
+    token = _create_token(user.id, scope="access", expires_delta=timedelta(hours=1))
+    return TokenResponse(access_token=token)
+
+
+@router.post("/2fa/recover", response_model=TokenResponse)
+def recover_2fa_login(
+    data: TOTPRecoverRequest, session: Session = Depends(get_session)
+):
+    user_id = _decode_token(data.challenge_token, expected_scope="2fa_pending")
+    user = session.get(User, user_id)
+    if user is None or not user.totp_enabled:
+        raise HTTPException(status_code=401, detail="Invalid 2FA challenge")
+    if user.recovery_failed_attempts >= MAX_2FA_ATTEMPTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed recovery attempts; account locked",
+        )
+
+    candidate = data.recovery_code.strip().lower()
+    unused_codes = session.exec(
+        select(RecoveryCode).where(
+            RecoveryCode.user_id == user.id, RecoveryCode.used == False  # noqa: E712
+        )
+    ).all()
+
+    matched = False
+    for row in unused_codes:
+        try:
+            if hasher.verify(row.code_hash, candidate):
+                matched = True
+                break
+        except VerifyMismatchError:
+            continue
+
+    if not matched:
+        user.recovery_failed_attempts += 1
+        session.add(user)
+        session.commit()
+        if user.recovery_failed_attempts >= MAX_2FA_ATTEMPTS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed recovery attempts; account locked",
+            )
+        raise HTTPException(status_code=401, detail="Invalid recovery code")
+
+    _clear_recovery_codes(session, user.id)
+    user.totp_secret = None
+    user.totp_enabled = False
+    user.last_totp_step = None
+    user.totp_failed_attempts = 0
+    user.recovery_failed_attempts = 0
+    session.add(user)
+    session.commit()
+
+    token = _create_token(user.id, scope="access", expires_delta=timedelta(hours=1))
+    return TokenResponse(access_token=token)
+
+
+@router.post("/2fa/disable", response_model=TOTPStatusResponse)
+def disable_2fa(
+    data: TOTPDisableRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    if not user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is not enabled")
+    if user.totp_failed_attempts >= MAX_2FA_ATTEMPTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed 2FA attempts; reset 2FA using a recovery code",
+        )
+    if not verify_password(user.password_hash, data.password, user.username):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    if not _verify_totp_code(user, data.code):
+        user.totp_failed_attempts += 1
+        session.add(user)
+        session.commit()
+        if user.totp_failed_attempts >= MAX_2FA_ATTEMPTS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed 2FA attempts; reset 2FA using a recovery code",
+            )
+        raise HTTPException(status_code=401, detail="Invalid 2FA code")
+
+    _clear_recovery_codes(session, user.id)
+    user.totp_secret = None
+    user.totp_enabled = False
+    user.last_totp_step = None
+    user.totp_failed_attempts = 0
+    user.recovery_failed_attempts = 0
+    session.add(user)
+    session.commit()
+    return TOTPStatusResponse(totp_enabled=False)
