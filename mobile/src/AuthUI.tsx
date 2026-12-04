@@ -82,7 +82,8 @@ const styles = StyleSheet.create({
     paddingVertical: 17,
     paddingHorizontal: 24,
     backgroundColor: authColors.navy,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
   },
   buttonLabel: {
     color: '#FFFFFF',

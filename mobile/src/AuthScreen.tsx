@@ -208,7 +208,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 14,
+    borderCurve: 'continuous',
     borderColor: '#E2E8F0',
+    overflow: 'hidden',
   },
   main: {
     flexGrow: 1,
@@ -261,8 +263,10 @@ const styles = StyleSheet.create({
     paddingLeft: 15,
     paddingRight: 7,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     borderColor: '#CBD5E1',
+    overflow: 'hidden',
   },
   input: {
     flex: 1,
