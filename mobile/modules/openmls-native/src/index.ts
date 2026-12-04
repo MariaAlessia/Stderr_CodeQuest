@@ -61,7 +61,9 @@ type NativeModule = {
   commitUpdate(stateJson: string, groupIdB64: string, signerJson: string): Promise<string>;
 };
 
-const OpenmlsNative = requireNativeModule<NativeModule>('OpenmlsNative');
+function getNative(): NativeModule {
+  return requireNativeModule<NativeModule>('OpenmlsNative');
+}
 
 function parseNativeJson<T>(raw: string): T {
   const parsed = JSON.parse(raw) as T & { error?: string };
@@ -72,7 +74,7 @@ function parseNativeJson<T>(raw: string): T {
 }
 
 export async function generateIdentity(identity: string): Promise<GeneratedIdentity> {
-  return parseNativeJson<GeneratedIdentity>(await OpenmlsNative.generateIdentity(identity));
+  return parseNativeJson<GeneratedIdentity>(await getNative().generateIdentity(identity));
 }
 
 export async function createKeyPackage(
@@ -81,7 +83,7 @@ export async function createKeyPackage(
   signerJson: string
 ): Promise<GeneratedKeyPackage> {
   return parseNativeJson<GeneratedKeyPackage>(
-    await OpenmlsNative.createKeyPackage(stateJson, identity, signerJson)
+    await getNative().createKeyPackage(stateJson, identity, signerJson)
   );
 }
 
@@ -91,7 +93,7 @@ export async function createGroup(
   signerJson: string
 ): Promise<GroupResult> {
   return parseNativeJson<GroupResult>(
-    await OpenmlsNative.createGroup(stateJson, identity, signerJson)
+    await getNative().createGroup(stateJson, identity, signerJson)
   );
 }
 
@@ -102,7 +104,7 @@ export async function addMember(
   keyPackageB64: string
 ): Promise<AddMemberResult> {
   return parseNativeJson<AddMemberResult>(
-    await OpenmlsNative.addMember(stateJson, groupIdB64, signerJson, keyPackageB64)
+    await getNative().addMember(stateJson, groupIdB64, signerJson, keyPackageB64)
   );
 }
 
@@ -111,7 +113,7 @@ export async function processWelcome(
   welcomeB64: string
 ): Promise<GroupResult> {
   return parseNativeJson<GroupResult>(
-    await OpenmlsNative.processWelcome(stateJson, welcomeB64)
+    await getNative().processWelcome(stateJson, welcomeB64)
   );
 }
 
@@ -122,7 +124,7 @@ export async function encryptMessage(
   plaintextB64: string
 ): Promise<EncryptResult> {
   return parseNativeJson<EncryptResult>(
-    await OpenmlsNative.encryptMessage(stateJson, groupIdB64, signerJson, plaintextB64)
+    await getNative().encryptMessage(stateJson, groupIdB64, signerJson, plaintextB64)
   );
 }
 
@@ -132,7 +134,7 @@ export async function decryptMessage(
   messageB64: string
 ): Promise<DecryptResult> {
   return parseNativeJson<DecryptResult>(
-    await OpenmlsNative.decryptMessage(stateJson, groupIdB64, messageB64)
+    await getNative().decryptMessage(stateJson, groupIdB64, messageB64)
   );
 }
 
@@ -142,6 +144,6 @@ export async function commitUpdate(
   signerJson: string
 ): Promise<UpdateResult> {
   return parseNativeJson<UpdateResult>(
-    await OpenmlsNative.commitUpdate(stateJson, groupIdB64, signerJson)
+    await getNative().commitUpdate(stateJson, groupIdB64, signerJson)
   );
 }

@@ -19,9 +19,10 @@ export type TaskDraft = {
   recipient: TaskRecipient;
 };
 
-export function CreateTaskSheet({ username, groups, onClose, onCreate }: {
+export function CreateTaskSheet({ username, groups, usernames = [], onClose, onCreate }: {
   username: string;
   groups: TeamGroup[];
+  usernames?: string[];
   onClose: () => void;
   onCreate: (draft: TaskDraft) => void;
 }) {
@@ -30,7 +31,7 @@ export function CreateTaskSheet({ username, groups, onClose, onCreate }: {
   const [dateInput, setDateInput] = useState('');
   const [recipient, setRecipient] = useState<TaskRecipient | null>(null);
   const [error, setError] = useState('');
-  const members = [...new Set(groups.flatMap(group => group.members))].filter(member => member !== username);
+  const members = [...new Set([...usernames, ...groups.flatMap(group => group.members)])].filter(member => member !== username);
   const canSubmit = !!title.trim() && !!dateInput && recipient !== null;
 
   function submit() {

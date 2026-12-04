@@ -19,9 +19,13 @@ import { formatDeadline } from './taskDeadline';
 import { TaskDetails } from './TaskDetails';
 import {
   completeEncryptedTask,
+  createEncryptedTask,
   type DecryptedTask,
+  type EncryptedTaskPayload,
   fetchMe,
   fetchTasks,
+  listUsers,
+  type PublicUser,
 } from './tasksApi';
 import { TeamsScreen, type TeamGroup } from './TeamsScreen';
 import { colors, groupTone, identityTone, surfaceShadow, taskStatus, taskTones, workspaceUsername } from './theme';
@@ -193,7 +197,9 @@ export function TasksScreen({ accessToken, onExit, onOpenSecurity }: { accessTok
   const [section, setSection] = useState<'tasks' | 'team' | 'notifications'>('tasks');
   const showNotifications = section === 'notifications';
   const [{ tasks, notifications }, setWorkspace] = useState({ tasks: sampleTasks, notifications: sampleNotifications });
+  const [meId, setMeId] = useState<number | null>(null);
   const [meUsername, setMeUsername] = useState<string | null>(null);
+  const [remoteUsers, setRemoteUsers] = useState<PublicUser[]>([]);
   const [serverTasksById, setServerTasksById] = useState<Record<number, DecryptedTask>>({});
   const [category, setCategory] = useState<Category>('mine');
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
@@ -214,12 +220,17 @@ export function TasksScreen({ accessToken, onExit, onOpenSecurity }: { accessTok
         if (cancelled) {
           return;
         }
+        setMeId(me.id);
         setMeUsername(me.username);
 
-        await Promise.allSettled([
-          ensureKeyPackages(accessToken!, me.username),
-          syncMlsInbox(accessToken!, me.username),
+        const [usersList] = await Promise.all([
+          listUsers(accessToken!).catch(() => [] as PublicUser[]),
+          ensureKeyPackages(accessToken!, me.username).catch(() => 0),
+          syncMlsInbox(accessToken!, me.username).catch(() => []),
         ]);
+        if (!cancelled) {
+          setRemoteUsers(usersList);
+        }
 
         const remoteTasks = await fetchTasks(accessToken!, me.username);
         if (cancelled || remoteTasks.length === 0) {
@@ -311,29 +322,60 @@ export function TasksScreen({ accessToken, onExit, onOpenSecurity }: { accessTok
     setSelectedTaskId(null);
   }
 
-  function createTask({ title, description, deadline, recipient }: TaskDraft) {
+  async function createTask({ title, description, deadline, recipient }: TaskDraft) {
     const date = taskTimestamp();
     const group = recipient.kind === 'group' ? recipient.group : undefined;
     const assigneeUsername = recipient.kind === 'user' ? recipient.username : undefined;
     const target = recipient.kind === 'group' ? `Grupul ${recipient.group.name}` : recipient.username;
+    const creatorName = meUsername ?? workspaceUsername;
+
+    const history = [
+      { actor: creatorName, label: 'Creator task', detail: 'Ai creat task-ul.', date },
+      { actor: target, label: 'Alocare 1/3', detail: `Alocat de ${creatorName}.`, date, current: true },
+    ];
+
+    let createdId = Date.now();
+    if (accessToken && meId !== null && meUsername && recipient.kind === 'user') {
+      const targetUser = remoteUsers.find(u => u.username === recipient.username);
+      if (targetUser) {
+        const payload: EncryptedTaskPayload = {
+          title,
+          description,
+          deadline,
+          status: 'in_progress',
+          position: 1,
+          history,
+        };
+        try {
+          createdId = await createEncryptedTask(
+            accessToken,
+            meId,
+            meUsername,
+            { to_user_id: targetUser.id },
+            [targetUser],
+            payload
+          );
+        } catch (err) {
+          Alert.alert('Eroare', err instanceof Error ? err.message : 'Nu s-a putut crea task-ul.');
+          return;
+        }
+      }
+    }
 
     setWorkspace(current => ({
       ...current,
       tasks: [{
-        id: current.tasks.length + 1,
+        id: createdId,
         category: 'tracked',
         title,
         description,
         allocations: '1/3',
         assignee: `Alocat: ${target}`,
         assigneeUsername,
-        initials: assigneeUsername ? 'DU' : undefined,
+        initials: assigneeUsername ? assigneeUsername.slice(0, 2).toUpperCase() : undefined,
         group,
         deadline,
-        history: [
-          { actor: workspaceUsername, label: 'Creator task', detail: 'Ai creat task-ul.', date },
-          { actor: target, label: 'Alocare 1/3', detail: `Alocat de ${workspaceUsername}.`, date, current: true },
-        ],
+        history,
       }, ...current.tasks],
     }));
     setCategory('tracked');
@@ -481,7 +523,8 @@ export function TasksScreen({ accessToken, onExit, onOpenSecurity }: { accessTok
       </SafeAreaView>
 
       {creating && (
-        <CreateTaskSheet username={workspaceUsername} groups={[...teamGroups.values()]}
+        <CreateTaskSheet username={meUsername ?? workspaceUsername} groups={[...teamGroups.values()]}
+          usernames={remoteUsers.map(u => u.username)}
           onClose={() => setCreating(false)} onCreate={createTask} />
       )}
     </SafeAreaView>
