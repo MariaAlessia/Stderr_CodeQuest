@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlmodel import Session, select
@@ -15,7 +15,7 @@ router = APIRouter(prefix = "/tasks", tags = ["tasks"])
 class TaskRequest(BaseModel):
     ciphertext: str = Field(min_length = 1)
     nonce: str
-    deadline: AwareDatetime
+    deadline: date
     to_user_id: int | None = None
     to_group_id: int | None = None
     signature: str
@@ -46,8 +46,8 @@ def create_task(
     current: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    if data.deadline <= datetime.now(timezone.utc):
-        raise HTTPException(422, "Deadline must be in the future")
+    if data.deadline < date.today():
+        raise HTTPException(422, "Deadline cannot be in the past")
 
     recipients = recipient_ids(data.to_user_id, data.to_group_id, session)
 
@@ -61,7 +61,7 @@ def create_task(
         creator_id = current.id,
         ciphertext = data.ciphertext,
         nonce = data.nonce,
-        deadline = data.deadline.astimezone(timezone.utc),
+        deadline = data.deadline,
     )
 
     session.add(task)
@@ -111,7 +111,7 @@ def task_response(task: Task, user: User, session: Session) -> dict:
         "ciphertext": task.ciphertext,
         "nonce": task.nonce,
         "wrapped_key": key.wrapped_key,
-        "deadline": utc(task.deadline),
+        "deadline": task.deadline,
         "status": task.status,
         "current_position": task.current_position,
         "my_position": me.position,
