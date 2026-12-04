@@ -25,6 +25,8 @@ python -c "import secrets; print(secrets.token_hex(32))"
 ```
  
 API documentation: http://127.0.0.1:8000/docs
+
+Endpoint reference: [API.md](API.md)
  
 ## Running the app
  
