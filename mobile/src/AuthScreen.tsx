@@ -1,6 +1,7 @@
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,13 +13,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { login, register } from './authApi';
 import { AuthButton, authColors, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
 
 export type AuthMode = 'login' | 'register';
 
 const iconPaths = {
   back: 'M20 12H4m7-7-7 7 7 7',
-  email: 'M3 5h18v14H3z M3 6l9 7 9-7',
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2z',
   lock: 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
   eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   eyeOff: 'M3 3l18 18 M10 6.2a10 10 0 0 1 2-.2c6.5 0 10 6 10 6a17 17 0 0 1-3 3.3 M6.1 8.1A16 16 0 0 0 2 12s3.5 6 10 6a11 11 0 0 0 4.4-.9',
@@ -39,24 +41,71 @@ function AuthIcon({ name }: { name: keyof typeof iconPaths }) {
   );
 }
 
-export function AuthScreen({ mode, onBack, onOpen }: {
+export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegistered, onAuthenticated }: {
   mode: AuthMode;
+  registeredUsername: string | null;
   onBack: () => void;
   onOpen: (mode: AuthMode) => void;
+  onRegistered: (username: string) => void;
+  onAuthenticated: (accessToken: string) => void;
 }) {
   const isRegister = mode === 'register';
   const title = isRegister ? 'Creează cont' : 'Autentificare';
+  const [username, setUsername] = useState(registeredUsername ?? '');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const emailInput = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const requestInProgress = useRef(false);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
+      if (!requestInProgress.current) {
+        onBack();
+      }
       return true;
     });
     return () => subscription.remove();
   }, [onBack]);
+
+  async function submit() {
+    if (requestInProgress.current) {
+      return;
+    }
+    const enteredUsername = username.trim();
+    const usernameLength = [...enteredUsername].length;
+    const passwordLength = [...password].length;
+
+    if (usernameLength < 3 || usernameLength > 32) {
+      setError('Numele de utilizator trebuie să aibă între 3 și 32 de caractere.');
+      return;
+    }
+    if (!passwordLength || passwordLength > 128 || (isRegister && passwordLength < 12)) {
+      setError(isRegister
+        ? 'Parola trebuie să aibă între 12 și 128 de caractere.'
+        : 'Introdu o parolă de cel mult 128 de caractere.');
+      return;
+    }
+
+    requestInProgress.current = true;
+    setSubmitting(true);
+    setError('');
+    Keyboard.dismiss();
+    try {
+      const credentials = { username: enteredUsername, password };
+      if (isRegister) {
+        onRegistered(await register(credentials));
+      } else {
+        onAuthenticated(await login(credentials));
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'A apărut o eroare. Încearcă din nou.');
+    } finally {
+      requestInProgress.current = false;
+      setSubmitting(false);
+    }
+  }
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -66,6 +115,7 @@ export function AuthScreen({ mode, onBack, onOpen }: {
             <Pressable
               accessibilityLabel="Înapoi"
               accessibilityRole="button"
+              disabled={submitting}
               hitSlop={6}
               onPress={onBack}
               style={styles.backButton}
@@ -91,41 +141,29 @@ export function AuthScreen({ mode, onBack, onOpen }: {
               </View>
 
               <View style={styles.form}>
-                {isRegister && (
-                  <View style={styles.field}>
-                    <Text style={styles.label}>Nume complet</Text>
-                    <View style={styles.inputRow}>
-                      <TextInput
-                        accessibilityLabel="Nume complet"
-                        autoCapitalize="words"
-                        autoComplete="name"
-                        onSubmitEditing={() => emailInput.current?.focus()}
-                        placeholder="Ex. Andrei Popescu"
-                        placeholderTextColor={authColors.muted}
-                        returnKeyType="next"
-                        style={styles.input}
-                        submitBehavior="submit"
-                      />
-                    </View>
-                  </View>
+                {registeredUsername && !error && (
+                  <Text accessibilityLiveRegion="polite" style={styles.success}>
+                    Contul a fost creat. Te poți autentifica acum.
+                  </Text>
                 )}
                 <View style={styles.field}>
-                  <Text style={styles.label}>Adresă de email</Text>
+                  <Text style={styles.label}>Nume de utilizator</Text>
                   <View style={styles.inputRow}>
-                    <AuthIcon name="email" />
+                    <AuthIcon name="user" />
                     <TextInput
-                      ref={emailInput}
-                      accessibilityLabel="Adresă de email"
+                      accessibilityLabel="Nume de utilizator"
                       autoCapitalize="none"
-                      autoComplete="email"
+                      autoComplete="username"
                       autoCorrect={false}
-                      keyboardType="email-address"
+                      editable={!submitting}
+                      onChangeText={setUsername}
                       onSubmitEditing={() => passwordInput.current?.focus()}
-                      placeholder="nume@echipa.ro"
+                      placeholder="Ex. andrei.popescu"
                       placeholderTextColor={authColors.muted}
                       returnKeyType="next"
                       style={styles.input}
                       submitBehavior="submit"
+                      value={username}
                     />
                   </View>
                 </View>
@@ -147,11 +185,15 @@ export function AuthScreen({ mode, onBack, onOpen }: {
                       autoCapitalize="none"
                       autoComplete={isRegister ? 'new-password' : 'current-password'}
                       autoCorrect={false}
-                      placeholder={isRegister ? 'Minim 8 caractere' : 'Introdu parola'}
+                      editable={!submitting}
+                      onChangeText={setPassword}
+                      onSubmitEditing={submit}
+                      placeholder={isRegister ? 'Minim 12 caractere' : 'Introdu parola'}
                       placeholderTextColor={authColors.muted}
-                      returnKeyType="done"
+                      returnKeyType="go"
                       secureTextEntry={!passwordVisible}
                       style={styles.input}
+                      value={password}
                     />
                     <Pressable
                       accessibilityLabel={passwordVisible ? 'Ascunde parola' : 'Afișează parola'}
@@ -165,12 +207,18 @@ export function AuthScreen({ mode, onBack, onOpen }: {
                   </View>
                 </View>
 
+                {!!error && (
+                  <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>
+                    {error}
+                  </Text>
+                )}
                 <View style={styles.submit}>
-                  <AuthButton label={title} />
+                  <AuthButton label={submitting ? 'Se trimite…' : title} onPress={submitting ? undefined : submit} />
                 </View>
               </View>
 
               <AuthPrompt
+                disabled={submitting}
                 prompt={isRegister ? 'Ai deja cont?' : 'Nu ai cont?'}
                 label={isRegister ? 'Autentificare' : 'Creează cont'}
                 onPress={() => onOpen(isRegister ? 'login' : 'register')}
@@ -286,5 +334,17 @@ const styles = StyleSheet.create({
   },
   submit: {
     paddingTop: 8,
+  },
+  success: {
+    color: '#236142',
+    fontFamily: 'Inter_500Medium',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  error: {
+    color: '#A61B29',
+    fontFamily: 'Inter_500Medium',
+    fontSize: 14,
+    lineHeight: 20,
   },
 });

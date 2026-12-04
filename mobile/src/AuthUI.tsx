@@ -28,15 +28,16 @@ export function AuthButton({ label, onPress }: { label: string; onPress?: () => 
   );
 }
 
-export function AuthPrompt({ prompt, label, onPress }: {
+export function AuthPrompt({ prompt, label, onPress, disabled }: {
   prompt: string;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   return (
     <View style={styles.promptRow}>
       <Text style={styles.prompt}>{prompt}</Text>
-      <Pressable accessibilityRole="link" hitSlop={8} onPress={onPress}>
+      <Pressable accessibilityRole="link" disabled={disabled} hitSlop={8} onPress={onPress}>
         <Text style={styles.promptLink}>{label}</Text>
       </Pressable>
     </View>
