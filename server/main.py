@@ -6,6 +6,7 @@ from database import User, create_tables
 from groups import router as groups_router
 from users import router as users_router
 from tasks import router as tasks_router
+from notifications import router as notifications_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -17,6 +18,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(groups_router)
 app.include_router(tasks_router)
+app.include_router(notifications_router)
 
 @app.get("/health")
 def health():
