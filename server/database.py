@@ -15,6 +15,21 @@ class User(SQLModel, table = True):
     password_hash: str
     public_key: str
     signing_key: str
+    totp_secret: str | None = Field(default = None)
+    totp_enabled: bool = Field(default = False)
+    last_totp_step: int | None = Field(default = None)
+    totp_failed_attempts: int = Field(default = 0)
+    recovery_failed_attempts: int = Field(default = 0)
+    created_at: datetime = Field(default_factory = now)
+
+
+class RecoveryCode(SQLModel, table = True):
+    __tablename__ = "recovery_codes"
+
+    id: int | None = Field(default = None, primary_key = True)
+    user_id: int = Field(foreign_key = "users.id", index = True)
+    code_hash: str
+    used: bool = Field(default = False)
     created_at: datetime = Field(default_factory = now)
 
 class Group(SQLModel, table = True):
