@@ -15,8 +15,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ColorPressable } from './ColorPressable';
 import { corners } from './corners';
+import { ensureKeyPackages } from './keysApi';
+import { syncMlsInbox } from './mlsApi';
 import { NotificationsList, sampleNotifications } from './NotificationsList';
 import { TaskDetails } from './TaskDetails';
+import {
+  completeEncryptedTask,
+  type DecryptedTask,
+  fetchMe,
+  fetchTasks,
+} from './tasksApi';
 import { colors, groupTone, identityTone, surfaceShadow, taskStatus, taskTones, workspaceUsername } from './theme';
 import { WorkspaceIcon } from './WorkspaceUI';
 
@@ -190,9 +198,11 @@ function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
   );
 }
 
-export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; onOpenSecurity: () => void }) {
+export function TasksScreen({ accessToken, onExit, onOpenSecurity }: { accessToken?: string; onExit: () => void; onOpenSecurity: () => void }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [{ tasks, notifications }, setWorkspace] = useState({ tasks: sampleTasks, notifications: sampleNotifications });
+  const [meUsername, setMeUsername] = useState<string | null>(null);
+  const [serverTasksById, setServerTasksById] = useState<Record<number, DecryptedTask>>({});
   const [category, setCategory] = useState<Category>('mine');
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
@@ -200,6 +210,64 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
   const selectedTask = tasks.find(task => task.id === selectedTaskId);
   const visibleTasks = tasks.filter(task => task.category === category);
   const hasUnread = notifications.some(notification => !notification.read);
+
+  useEffect(() => {
+    if (!accessToken) {
+      return;
+    }
+    let cancelled = false;
+
+    async function syncBackend() {
+      try {
+        const me = await fetchMe(accessToken!);
+        if (cancelled) {
+          return;
+        }
+        setMeUsername(me.username);
+
+        await Promise.allSettled([
+          ensureKeyPackages(accessToken!, me.username),
+          syncMlsInbox(accessToken!, me.username),
+        ]);
+
+        const remoteTasks = await fetchTasks(accessToken!, me.username);
+        if (cancelled || remoteTasks.length === 0) {
+          return;
+        }
+
+        const byId: Record<number, DecryptedTask> = {};
+        const mapped: Task[] = remoteTasks.map(item => {
+          byId[item.id] = item;
+          const p = item.payload;
+          const lastHop = item.chain[item.chain.length - 1];
+          const isMine = lastHop?.to_user_id === me.id;
+          return {
+            id: item.id,
+            category: p.status === 'completed' ? 'completed' : isMine ? 'mine' : 'tracked',
+            title: p.title,
+            allocations: `${p.position}/3`,
+            assignee: isMine ? 'Alocat tie' : `Alocat utilizator #${lastHop?.to_user_id ?? item.creator_id}`,
+            assigneeUsername: isMine ? me.username : undefined,
+            deadline: p.deadline,
+            deadlineAt: p.deadlineAt,
+            description: p.description,
+            history: p.history,
+            completionNote: p.completionNote,
+          };
+        });
+
+        setServerTasksById(byId);
+        setWorkspace(current => ({ ...current, tasks: mapped }));
+      } catch {
+        // Keep demo tasks if backend or native OpenMLS module is unavailable.
+      }
+    }
+
+    syncBackend();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -224,6 +292,10 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
 
   function completeTask(id: number, note: string) {
     const date = taskTimestamp();
+    const remoteTask = serverTasksById[id];
+    if (accessToken && meUsername && remoteTask) {
+      void completeEncryptedTask(accessToken, meUsername, remoteTask, note).catch(() => {});
+    }
 
     setWorkspace(current => {
       const task = current.tasks.find(item => item.id === id);

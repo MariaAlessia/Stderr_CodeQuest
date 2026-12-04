@@ -1,0 +1,9 @@
+expo.modules.openmlsnative.openmls-native-pngs-0 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\build\generated\res\pngs\debug
+expo.modules.openmlsnative.openmls-native-updated_navigation_xml-1 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\build\generated\updated_navigation_xml\debug
+expo.modules.openmlsnative.openmls-native-mergeDebugResources-2 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
+expo.modules.openmlsnative.openmls-native-mergeDebugResources-3 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
+expo.modules.openmlsnative.openmls-native-debug-4 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\build\intermediates\merged_res\debug\mergeDebugResources
+expo.modules.openmlsnative.openmls-native-debug-5 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\build\intermediates\packaged_res\debug\packageDebugResources
+expo.modules.openmlsnative.openmls-native-debug-6 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\src\debug\res
+expo.modules.openmlsnative.openmls-native-main-7 D:\Projects\Stderr_CodeQuest\mobile\modules\openmls-native\android\src\main\res
+gradleHome-0 C:\Users\Radu\.gradle

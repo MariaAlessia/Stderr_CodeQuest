@@ -85,7 +85,7 @@ export default function App() {
       <StatusBar style="dark" />
       {accessToken ? (
         <>
-          <TasksScreen onExit={closeTasks} onOpenSecurity={() => setSecurityOpen(true)} />
+          <TasksScreen accessToken={accessToken} onExit={closeTasks} onOpenSecurity={() => setSecurityOpen(true)} />
           {securityOpen && <PasskeySettings accessToken={accessToken} onClose={() => setSecurityOpen(false)} />}
         </>
       ) : pendingAuth ? (
