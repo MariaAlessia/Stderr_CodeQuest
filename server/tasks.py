@@ -4,6 +4,8 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlmodel import Session, select
 from auth import get_current_user
 from database import (Assignment, Group, GroupMember, Task, TaskKey, TaskParticipant, User, get_session)
+from sqlalchemy.exc import IntegrityError
+
 router = APIRouter(prefix = "/tasks", tags = ["tasks"])
 
 
@@ -150,3 +152,79 @@ def get_task(
         raise HTTPException(404, "Task not found")
     
     return task_response(session.get(Task, task_id), current, session)
+
+class DelegateRequest(BaseModel):
+    to_user_id: int | None = None
+    to_group_id: int | None = None
+    signature: str
+    wrapped_keys: dict[int, str]
+
+
+@router.post("/{task_id}/delegate")
+def delegate_task(
+    task_id: int,
+    data: DelegateRequest,
+    current: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    me = session.get(TaskParticipant, (task_id, current.id))
+
+    if me is None:
+        raise HTTPException(404, "Task not found")
+
+    task = session.get(Task, task_id)
+
+    if task.status != "in_progress":
+        raise HTTPException(409, "Task is already completed")
+    
+    if me.position != task.current_position:
+        raise HTTPException(403, "Only the current assignee can delegate")
+    
+    if task.current_position >= 3:
+        raise HTTPException(409, "Delegation limit reached")
+
+    previous = session.exec(
+        select(Assignment).where(
+            Assignment.task_id == task_id,
+            Assignment.position == task.current_position,
+        )
+    ).one()
+    from_group_id = previous.to_group_id
+
+    if from_group_id and session.get(Group, from_group_id).owner_id != current.id:
+        raise HTTPException(403, "Only the team lead can delegate")
+
+    recipients = recipient_ids(data.to_user_id, data.to_group_id, session)
+
+    for user_id in recipients:
+        if session.get(TaskParticipant, (task_id, user_id)):
+            raise HTTPException(409, "Recipient already received this task")
+        
+    if set(data.wrapped_keys) != recipients:
+        raise HTTPException(422, "wrapped_keys must match recipients")
+
+    position = task.current_position + 1
+    session.add(Assignment(
+        task_id=task_id,
+        position=position,
+        from_user_id=current.id,
+        from_group_id=from_group_id,
+        to_user_id=data.to_user_id,
+        to_group_id=data.to_group_id,
+        signature=data.signature,
+    ))
+    for user_id, key in data.wrapped_keys.items():
+        session.add(TaskParticipant(task_id=task_id, user_id=user_id, position=position))
+        session.add(TaskKey(task_id=task_id, user_id=user_id, wrapped_key=key))
+
+    task.current_position = position
+    session.add(task)
+
+    try:
+        
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "Task was changed, reload and try again")
+
+    return {"id": task_id, "current_position": position}
