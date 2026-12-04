@@ -88,14 +88,14 @@ def get_current_user(
     session: Session = Depends(get_session),
 ) -> User:
     try:
-        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms = ["HS256"])
 
     except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code = 401, detail = "Invalid or expired token")
 
     user = session.get(User, int(payload["sub"]))
 
     if user is None:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise HTTPException(status_code = 401, detail = "User not found")
     
     return user
