@@ -6,7 +6,7 @@ engine = create_engine("sqlite:///app.db", connect_args = {"check_same_thread": 
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
-class User(SQLModel, TABLE = True):
+class User(SQLModel, table = True):
     __tablename__ = "users"
 
     id: int | None = Field(default = None, primary_key = True)
