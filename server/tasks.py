@@ -5,6 +5,8 @@ from sqlmodel import Session, select
 from auth import get_current_user
 from database import (Assignment, Group, GroupMember, Task, TaskKey, TaskParticipant, User, get_session)
 from sqlalchemy.exc import IntegrityError
+from sqlmodel import update
+from database import Notification, now
 
 router = APIRouter(prefix = "/tasks", tags = ["tasks"])
 
@@ -221,10 +223,45 @@ def delegate_task(
     session.add(task)
 
     try:
-        
+
         session.commit()
     except IntegrityError:
         session.rollback()
         raise HTTPException(409, "Task was changed, reload and try again")
 
     return {"id": task_id, "current_position": position}
+
+@router.post("/{task_id}/complete")
+def complete_task(
+    task_id: int,
+    current: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    me = session.get(TaskParticipant, (task_id, current.id))
+
+    if me is None:
+        raise HTTPException(404, "Task not found")
+
+    result = session.exec(
+        update(Task)
+        .where(
+            Task.id == task_id,
+            Task.status == "in_progress",
+            Task.current_position == me.position,
+        )
+        .values(status = "completed", completed_at = now(), completed_by = current.id)
+    )
+
+    if result.rowcount != 1:
+        raise HTTPException(409, "You cannot complete this task")
+
+    participants = session.exec(
+        select(TaskParticipant.user_id).where(TaskParticipant.task_id == task_id)
+    ).all()
+
+    for user_id in participants:
+        session.add(Notification(user_id = user_id, task_id = task_id, type = "task_completed"))
+
+    session.commit()
+
+    return {"id": task_id, "status": "completed"}
