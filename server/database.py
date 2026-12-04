@@ -23,7 +23,7 @@ class Group(SQLModel, table = True):
     name: str
     owner_id: int = Field(foreign_key = "users.id")
 
-class GroupMembers(SQLModel, table = True):
+class GroupMember(SQLModel, table = True):
     __tablename__ = "group_members"
 
     group_id: int = Field(foreign_key = "groups.id", primary_key = True)
