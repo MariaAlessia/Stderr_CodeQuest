@@ -7,6 +7,7 @@ from database import (Assignment, Group, GroupMember, Task, TaskKey, TaskPartici
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import update
 from database import Notification, now
+from audit import log
 
 router = APIRouter(prefix = "/tasks", tags = ["tasks"])
 
@@ -82,6 +83,8 @@ def create_task(
 
     for user_id, key in data.wrapped_keys.items():
         session.add(TaskKey(task_id = task.id, user_id = user_id, wrapped_key = key))
+
+    log(session, current.id, "task_created", task.id)
 
     session.commit()
 
@@ -223,8 +226,9 @@ def delegate_task(
     session.add(task)
 
     try:
-
+        log(session, current.id, "task_delegated", task_id, from_group_id)
         session.commit()
+        
     except IntegrityError:
         session.rollback()
         raise HTTPException(409, "Task was changed, reload and try again")
@@ -261,6 +265,8 @@ def complete_task(
 
     for user_id in participants:
         session.add(Notification(user_id = user_id, task_id = task_id, type = "task_completed"))
+
+    log(session, current.id, "task_completed", task_id)
 
     session.commit()
 
