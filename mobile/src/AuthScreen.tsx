@@ -17,7 +17,7 @@ import { authStepStyles } from './AuthStep';
 import { login, register, type TokenResponse } from './authApi';
 import { AuthButton, authColors, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
 import { corners } from './corners';
-import { getPasskeyAdapter, signInWithPasskey } from './passkeys';
+import { getPasskeyAvailability, signInWithPasskey } from './passkeys';
 
 export type AuthMode = 'login' | 'register';
 
@@ -53,7 +53,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
   onLogin: (response: TokenResponse) => void;
 }) {
   const isRegister = mode === 'register';
-  const passkeyAdapter = getPasskeyAdapter();
+  const { adapter: passkeyAdapter, message: passkeyMessage } = getPasskeyAvailability();
   const title = isRegister ? 'Creeaza cont' : 'Autentificare';
   const [username, setUsername] = useState(registeredUsername ?? '');
   const [password, setPassword] = useState('');
@@ -248,7 +248,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
                     </Pressable>
                     {!passkeyAdapter && (
                       <Text style={authStyles.subtitle}>
-                        Passkey este disponibil intr-o versiune de dezvoltare compatibila.
+                        {passkeyMessage}
                       </Text>
                     )}
                   </View>

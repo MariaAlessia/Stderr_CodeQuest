@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { Modal, Text, TextInput, View } from 'react-native';
 import { AuthError, AuthStep, authStepStyles as styles } from './AuthStep';
-import { AuthButton, authColors, authStyles } from './AuthUI';
-import { addPasskey, getPasskeyAdapter } from './passkeys';
+import { AuthButton, authColors } from './AuthUI';
+import { addPasskey, getPasskeyAvailability } from './passkeys';
 
 export function PasskeySettings({ accessToken, onClose }: {
   accessToken: string;
   onClose: () => void;
 }) {
-  const adapter = getPasskeyAdapter();
+  const { adapter, message } = getPasskeyAvailability();
   const requestInProgress = useRef(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,10 +43,10 @@ export function PasskeySettings({ accessToken, onClose }: {
     <Modal visible animationType="slide" onRequestClose={close}>
       <AuthStep
         title="Securitate"
-        description="Adauga o cheie de acces pentru autentificare cu Passkey."
+        description={adapter ? 'Adauga o cheie de acces pentru autentificare cu Passkey.' : message}
         onBack={busy ? undefined : close}
       >
-        {adapter ? (
+        {adapter && (
           <View style={styles.field}>
             <Text style={styles.label}>Nume dispozitiv (optional)</Text>
             <TextInput
@@ -61,12 +61,10 @@ export function PasskeySettings({ accessToken, onClose }: {
               style={styles.input}
             />
           </View>
-        ) : (
-          <Text style={authStyles.subtitle}>Passkey este disponibil intr-o versiune de dezvoltare compatibila.</Text>
         )}
         <AuthError message={error} />
         {saved && <Text accessibilityLiveRegion="polite" style={styles.feedback}>Cheia de acces a fost adaugata.</Text>}
-        <AuthButton label={busy ? 'Se adauga…' : 'Adauga Passkey'} onPress={adapter && !busy ? submit : undefined} />
+        {adapter && <AuthButton label={busy ? 'Se adauga…' : 'Adauga Passkey'} onPress={busy ? undefined : submit} />}
       </AuthStep>
     </Modal>
   );
