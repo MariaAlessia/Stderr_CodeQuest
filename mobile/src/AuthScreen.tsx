@@ -114,7 +114,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.page}>
             <Pressable
-              accessibilityLabel="Înapoi"
+              accessibilityLabel="Inapoi"
               accessibilityRole="button"
               disabled={submitting}
               hitSlop={6}
@@ -135,8 +135,8 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
                   </Text>
                   <Text style={authStyles.subtitle}>
                     {isRegister
-                      ? 'Configurează accesul în spațiul de lucru.'
-                      : 'Introdu datele contului tău de echipă.'}
+                      ? 'Configureaza accesul in spatiul de lucru.'
+                      : 'Introdu datele contului tau de echipa.'}
                   </Text>
                 </View>
               </View>
@@ -171,7 +171,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
 
                 <View style={styles.field}>
                   <View style={styles.labelRow}>
-                    <Text style={styles.label}>Parolă</Text>
+                    <Text style={styles.label}>Parola</Text>
                     {!isRegister && (
                       <Pressable accessibilityRole="button" disabled>
                         <Text style={styles.forgotPassword}>Ai uitat parola?</Text>
@@ -182,7 +182,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
                     <AuthIcon name="lock" />
                     <TextInput
                       ref={passwordInput}
-                      accessibilityLabel="Parolă"
+                      accessibilityLabel="Parola"
                       autoCapitalize="none"
                       autoComplete={isRegister ? 'new-password' : 'current-password'}
                       autoCorrect={false}
@@ -197,7 +197,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
                       value={password}
                     />
                     <Pressable
-                      accessibilityLabel={passwordVisible ? 'Ascunde parola' : 'Afișează parola'}
+                      accessibilityLabel={passwordVisible ? 'Ascunde parola' : 'Afiseaza parola'}
                       accessibilityRole="button"
                       hitSlop={4}
                       onPress={() => setPasswordVisible(visible => !visible)}
@@ -221,7 +221,7 @@ export function AuthScreen({ mode, registeredUsername, onBack, onOpen, onRegiste
               <AuthPrompt
                 disabled={submitting}
                 prompt={isRegister ? 'Ai deja cont?' : 'Nu ai cont?'}
-                label={isRegister ? 'Autentificare' : 'Creează cont'}
+                label={isRegister ? 'Autentificare' : 'Creeaza cont'}
                 onPress={() => onOpen(isRegister ? 'login' : 'register')}
               />
             </View>

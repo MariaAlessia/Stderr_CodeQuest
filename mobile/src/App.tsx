@@ -80,7 +80,7 @@ export default function App() {
                 Bine ai venit
               </Text>
               <Text style={[authStyles.subtitle, styles.centerText]}>
-                Intră în spațiul de lucru al echipei tale.
+                Intra in spatiul de lucru al echipei tale.
               </Text>
             </View>
 
@@ -88,7 +88,7 @@ export default function App() {
               <AuthButton label="Autentificare" onPress={() => openAuth('login')} />
               <AuthPrompt
                 prompt="Nu ai cont?"
-                label="Creează cont"
+                label="Creeaza cont"
                 onPress={() => openAuth('register')}
               />
             </View>
