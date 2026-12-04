@@ -1,10 +1,13 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { ColorPressable } from './ColorPressable';
 import { corners } from './corners';
-import { workspaceColors as colors, WorkspaceIcon } from './WorkspaceUI';
+import { colors, surfaceShadow } from './theme';
+import { WorkspaceIcon } from './WorkspaceUI';
 
 type WorkspaceNotification = {
   id: number;
   icon: 'checked' | 'user' | 'team';
+  tone: 'success' | 'info' | 'accent';
   message: string;
   date: string;
   read: boolean;
@@ -14,28 +17,32 @@ export const sampleNotifications: WorkspaceNotification[] = [
   {
     id: 1,
     icon: 'checked',
-    message: '@maria a finalizat «Centralizează feedbackul».',
+    tone: 'success',
+    message: '@dummy02 a finalizat «Dummy task 05».',
     date: '4 decembrie, 15:10',
     read: false,
   },
   {
     id: 2,
     icon: 'user',
-    message: '@andra ți-a alocat «Verifică agenda ședinței».',
+    tone: 'info',
+    message: '@dummy01 ti-a alocat «Dummy task 01».',
     date: '4 decembrie, 14:32',
     read: false,
   },
   {
     id: 3,
     icon: 'team',
-    message: 'Grupul Design a primit «Pregătește materialele de prezentare».',
+    tone: 'info',
+    message: 'Grupul Dummy a primit «Dummy task 02».',
     date: '4 decembrie, 11:20',
     read: true,
   },
   {
     id: 4,
     icon: 'user',
-    message: '@andrei a preluat «Actualizează planul proiectului».',
+    tone: 'accent',
+    message: '@dummy03 a preluat «Dummy task 04».',
     date: '3 decembrie, 16:45',
     read: true,
   },
@@ -46,10 +53,11 @@ function NotificationCard({ notification, onRead }: {
   onRead: (id: number) => void;
 }) {
   const { id, icon, message, date, read } = notification;
+  const tone = colors[notification.tone];
   const content = (
     <>
-      <View style={styles.iconBox}>
-        <WorkspaceIcon name={icon} color={colors.navy} />
+      <View style={[styles.iconBox, { backgroundColor: tone.tint }]}>
+        <WorkspaceIcon name={icon} color={tone.ink} />
       </View>
       <View style={styles.copy}>
         <Text style={styles.message}>{message}</Text>
@@ -63,16 +71,18 @@ function NotificationCard({ notification, onRead }: {
   }
 
   return (
-    <Pressable
+    <ColorPressable
       accessibilityRole="button"
-      accessibilityLabel={`${message} ${date}. Necitită.`}
-      accessibilityHint="Marchează notificarea ca citită"
+      accessibilityLabel={`${message} ${date}. Necitita.`}
+      accessibilityHint="Marcheaza notificarea ca citita"
       onPress={() => onRead(id)}
       style={[styles.card, styles.unreadCard]}
+      fill={colors.info.tint}
+      feedbackFill={colors.info.subtle}
     >
       {content}
       <View style={styles.dot} />
-    </Pressable>
+    </ColorPressable>
   );
 }
 
@@ -90,7 +100,10 @@ export function NotificationsList({ notifications, onRead }: {
         {unread.length ? unread.map(notification => (
           <NotificationCard key={notification.id} notification={notification} onRead={onRead} />
         )) : (
-          <Text style={styles.date}>Nu ai notificări noi.</Text>
+          <View style={styles.emptyState}>
+            <WorkspaceIcon name="bell" color={colors.info.ink} size={16} />
+            <Text style={styles.date}>Nu ai notificari noi.</Text>
+          </View>
         )}
       </View>
       <View style={styles.separator} />
@@ -125,15 +138,16 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderWidth: 1,
     ...corners.card,
+    boxShadow: surfaceShadow,
     overflow: 'hidden',
   },
-  unreadCard: { backgroundColor: colors.selected, paddingRight: 34 },
+  unreadCard: { paddingRight: 34 },
+  emptyState: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   iconBox: {
     width: 36,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
     borderColor: colors.border,
     borderWidth: 1,
     ...corners.icon,
@@ -161,6 +175,6 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.navy,
+    backgroundColor: colors.info.ink,
   },
 });

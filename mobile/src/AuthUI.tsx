@@ -1,7 +1,8 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { corners } from './corners';
+import { colors } from './theme';
 
-export const authColors = { navy: '#182D4F', muted: '#52647A' };
+export const authColors = { navy: colors.navy, muted: colors.muted };
 
 const emblemSize = 96;
 // The blue disc is 1080 pixels wide and centered at (650, 568) in the source image.
@@ -15,7 +16,7 @@ export function SieEmblem() {
         style={styles.emblemImage}
         resizeMode="stretch"
         accessible
-        accessibilityLabel="Emblema Serviciului de Informații Externe"
+        accessibilityLabel="Emblema Serviciului de Informatii Externe"
       />
     </View>
   );
