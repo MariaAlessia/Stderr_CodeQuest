@@ -2,21 +2,20 @@ import { useEffect, useState } from 'react';
 import {
   Alert,
   BackHandler,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ColorPressable } from './ColorPressable';
 import { corners } from './corners';
+import { CreateTaskSheet, type TaskDraft } from './CreateTaskSheet';
 import { NotificationsList, sampleNotifications } from './NotificationsList';
+import { formatDeadline } from './taskDeadline';
 import { TaskDetails } from './TaskDetails';
+import { TeamsScreen, type TeamGroup } from './TeamsScreen';
 import { colors, groupTone, identityTone, surfaceShadow, taskStatus, taskTones, workspaceUsername } from './theme';
 import { WorkspaceIcon } from './WorkspaceUI';
 
@@ -45,10 +44,8 @@ export type Task = {
   group?: { name: string; leader: string; members: string[] };
   initials?: string;
   deadline: string;
-  deadlineAt?: number;
   description?: string;
   history: AllocationEvent[];
-  overdue?: boolean;
   completionNote?: string;
 };
 
@@ -75,8 +72,7 @@ const sampleTasks: Task[] = [
     assignee: 'Alocat tie: @dummy02',
     assigneeUsername: workspaceUsername,
     initials: 'DU',
-    deadline: '5 decembrie, 14:00',
-    deadlineAt: Date.parse('2026-12-05T14:00:00+02:00'),
+    deadline: '2026-12-05',
     description: dummyDescription,
     history: [dummyCreated, { ...dummyAssignment, current: true }],
   },
@@ -85,13 +81,12 @@ const sampleTasks: Task[] = [
     category: 'mine',
     title: 'Dummy task 02',
     allocations: '2/3',
-    assignee: 'Alocat grupului tau: Dummy',
-    group: { name: 'Dummy', leader: '@dummy02', members: ['@dummy01', '@dummy02', '@dummy03'] },
-    deadline: '7 decembrie, 16:00',
-    deadlineAt: Date.parse('2026-12-07T16:00:00+02:00'),
+    assignee: 'Alocat grupului tau: Design',
+    group: { name: 'Design', leader: '@dummy02', members: ['@dummy01', '@dummy02', '@dummy03'] },
+    deadline: '2026-12-07',
     description: dummyDescription,
     history: [dummyCreated, dummyAssignment, {
-      actor: 'Grupul Dummy',
+      actor: 'Grupul Design',
       label: 'Alocare 2/3',
       detail: 'Dummy text pentru delegare (lider: @dummy02).',
       date: '4 decembrie, 09:30',
@@ -103,19 +98,17 @@ const sampleTasks: Task[] = [
     category: 'tracked',
     title: 'Dummy task 03',
     allocations: '2/3',
-    assignee: 'La grupul Dummy 02',
-    group: { name: 'Dummy 02', leader: '@dummy04', members: ['@dummy04', '@dummy05'] },
-    deadline: '3 decembrie, 17:00',
-    deadlineAt: Date.parse('2026-12-03T17:00:00+02:00'),
+    assignee: 'La grupul Produs',
+    group: { name: 'Produs', leader: '@dummy04', members: ['@dummy04', '@dummy03'] },
+    deadline: '2026-12-03',
     description: dummyDescription,
     history: [dummyCreated, dummyAssignment, {
-      actor: 'Grupul Dummy 02',
+      actor: 'Grupul Produs',
       label: 'Alocare 2/3',
       detail: 'Dummy text pentru delegare (lider: @dummy04).',
       date: '3 decembrie, 12:00',
       current: true,
     }],
-    overdue: true,
   },
   {
     id: 4,
@@ -125,11 +118,10 @@ const sampleTasks: Task[] = [
     assignee: 'La @dummy03',
     assigneeUsername: '@dummy03',
     initials: 'DU',
-    deadline: '8 decembrie, 12:00',
-    deadlineAt: Date.parse('2026-12-08T12:00:00+02:00'),
+    deadline: '2026-12-08',
     description: dummyDescription,
     history: [dummyCreated, dummyAssignment, {
-      actor: 'Grupul Dummy',
+      actor: 'Grupul Design',
       label: 'Alocare 2/3',
       detail: 'Dummy text pentru delegare.',
       date: '3 decembrie, 13:15',
@@ -151,7 +143,6 @@ function taskTimestamp() {
 }
 
 function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
-  const overdue = task.overdue && task.category !== 'completed';
   const status = taskStatus(task);
   const tone = taskTones[status];
   const urgent = status === 'overdue' || status === 'dueSoon';
@@ -181,7 +172,7 @@ function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
         <View style={[styles.deadlineLabel, urgent && [styles.urgentDeadline, { backgroundColor: tone.tint }]]}>
           <WorkspaceIcon name={urgent ? 'clock' : 'calendar'} color={deadlineColor} size={14} />
           <Text style={[styles.deadlineText, { color: deadlineColor }, urgent && styles.urgentText]}>
-            {overdue ? 'Termen depasit · ' : ''}{task.deadline}
+            {status === 'overdue' ? 'Termen depasit · ' : ''}{formatDeadline(task.deadline)}
           </Text>
         </View>
         <WorkspaceIcon name="chevron" size={16} />
@@ -191,12 +182,12 @@ function TaskCard({ task, onPress }: { task: Task; onPress: () => void }) {
 }
 
 export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; onOpenSecurity: () => void }) {
-  const [showNotifications, setShowNotifications] = useState(false);
+  const [section, setSection] = useState<'tasks' | 'team' | 'notifications'>('tasks');
+  const showNotifications = section === 'notifications';
   const [{ tasks, notifications }, setWorkspace] = useState({ tasks: sampleTasks, notifications: sampleNotifications });
   const [category, setCategory] = useState<Category>('mine');
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  const [title, setTitle] = useState('');
   const selectedTask = tasks.find(task => task.id === selectedTaskId);
   const visibleTasks = tasks.filter(task => task.category === category);
   const hasUnread = notifications.some(notification => !notification.read);
@@ -205,15 +196,15 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (selectedTaskId !== null) {
         setSelectedTaskId(null);
-      } else if (showNotifications) {
-        setShowNotifications(false);
+      } else if (section !== 'tasks') {
+        setSection('tasks');
       } else {
         onExit();
       }
       return true;
     });
     return () => subscription.remove();
-  }, [onExit, selectedTaskId, showNotifications]);
+  }, [onExit, selectedTaskId, section]);
 
   function markNotificationRead(id: number) {
     setWorkspace(current => ({
@@ -248,27 +239,32 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
     setSelectedTaskId(null);
   }
 
-  function createTask() {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      return;
-    }
+  function createTask({ title, description, deadline, recipient }: TaskDraft) {
     const date = taskTimestamp();
+    const group = recipient.kind === 'group' ? recipient.group : undefined;
+    const assigneeUsername = recipient.kind === 'user' ? recipient.username : undefined;
+    const target = recipient.kind === 'group' ? `Grupul ${recipient.group.name}` : recipient.username;
+
     setWorkspace(current => ({
       ...current,
       tasks: [{
         id: current.tasks.length + 1,
-        category: 'mine',
-        title: trimmedTitle,
-        allocations: '1/1',
-        assignee: 'Alocat tie',
-        assigneeUsername: workspaceUsername,
-        initials: 'DU',
-        deadline: 'Fara termen',
-        history: [{ actor: 'Tu', label: 'Creator task', detail: 'Ai creat task-ul.', date }],
+        category: 'tracked',
+        title,
+        description,
+        allocations: '1/3',
+        assignee: `Alocat: ${target}`,
+        assigneeUsername,
+        initials: assigneeUsername ? 'DU' : undefined,
+        group,
+        deadline,
+        history: [
+          { actor: workspaceUsername, label: 'Creator task', detail: 'Ai creat task-ul.', date },
+          { actor: target, label: 'Alocare 1/3', detail: `Alocat de ${workspaceUsername}.`, date, current: true },
+        ],
       }, ...current.tasks],
     }));
-    setCategory('mine');
+    setCategory('tracked');
     setCreating(false);
   }
 
@@ -281,6 +277,16 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
         onComplete={note => completeTask(selectedTask.id, note)}
       />
     );
+  }
+
+  const teamGroups = new Map<string, TeamGroup>();
+  if (section === 'team' || creating) {
+    for (const task of tasks) {
+      if (!task.group) continue;
+      const group = teamGroups.get(task.group.name) ?? { ...task.group, activeTasks: 0 };
+      if (task.category !== 'completed') group.activeTasks += 1;
+      teamGroups.set(group.name, group);
+    }
   }
 
   return (
@@ -303,20 +309,17 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
                 <Text style={styles.avatarText}>DU</Text>
               </Pressable>
               <Text accessibilityRole="header" style={styles.pageTitle}>
-                {showNotifications ? 'Notificari' : 'Task-uri'}
+                {section === 'team' ? 'Echipa' : showNotifications ? 'Notificari' : 'Task-uri'}
               </Text>
             </View>
-            {!showNotifications && (
-              <ColorPressable accessibilityRole="button" style={[styles.newButton, styles.newButtonShadow]} fill={colors.accent.ink} feedbackFill={colors.accent.inkPressed} onPress={() => {
-                setTitle('');
-                setCreating(true);
-              }}>
+            {section === 'tasks' && (
+              <ColorPressable accessibilityRole="button" style={[styles.newButton, styles.newButtonShadow]} fill={colors.accent.ink} feedbackFill={colors.accent.inkPressed} onPress={() => setCreating(true)}>
                 <WorkspaceIcon name="plus" color="#FFFFFF" />
                 <Text style={styles.buttonText}>Task nou</Text>
               </ColorPressable>
             )}
           </View>
-          {!showNotifications && (
+          {section === 'tasks' && (
             <View accessibilityRole="tablist" accessibilityLabel="Categorii task-uri" style={styles.tabs}>
               {categories.map(tab => (
                 <ColorPressable
@@ -337,9 +340,11 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
         </View>
       </View>
 
-      <ScrollView key={showNotifications ? 'notifications' : category} style={styles.list} contentContainerStyle={styles.listContent}>
+      <ScrollView key={section === 'tasks' ? category : section} style={styles.list} contentContainerStyle={styles.listContent}>
         <View style={styles.contentWidth}>
-          {showNotifications ? (
+          {section === 'team' ? (
+            <TeamsScreen groups={[...teamGroups.values()]} username={workspaceUsername} onExit={onExit} />
+          ) : showNotifications ? (
             <NotificationsList notifications={notifications} onRead={markNotificationRead} />
           ) : (
             <View style={styles.cards}>
@@ -362,20 +367,28 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
         <View style={[styles.contentWidth, styles.navigation]} accessibilityRole="tablist" accessibilityLabel="Navigare principala">
           <ColorPressable
             accessibilityRole="tab"
-            accessibilityState={{ selected: !showNotifications }}
+            accessibilityState={{ selected: section === 'tasks' }}
             style={styles.navItem}
-            fill={showNotifications ? colors.white : colors.accent.subtle}
+            fill={section === 'tasks' ? colors.accent.subtle : colors.white}
             feedbackFill={colors.accent.tint}
-            onPress={() => setShowNotifications(false)}
+            onPress={() => setSection('tasks')}
           >
-            {!showNotifications && <View pointerEvents="none" style={styles.navMarker} />}
-            <WorkspaceIcon name="checked" color={showNotifications ? colors.muted : colors.accent.ink} />
-            <Text style={[styles.navLabel, !showNotifications && styles.navActive]}>Task-uri</Text>
+            {section === 'tasks' && <View pointerEvents="none" style={styles.navMarker} />}
+            <WorkspaceIcon name="checked" color={section === 'tasks' ? colors.accent.ink : colors.muted} />
+            <Text style={[styles.navLabel, section === 'tasks' && styles.navActive]}>Task-uri</Text>
           </ColorPressable>
-          <Pressable accessibilityRole="tab" disabled style={styles.navItem}>
-            <WorkspaceIcon name="team" />
-            <Text style={styles.navLabel}>Echipa</Text>
-          </Pressable>
+          <ColorPressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: section === 'team' }}
+            style={styles.navItem}
+            fill={section === 'team' ? colors.accent.subtle : colors.white}
+            feedbackFill={colors.accent.tint}
+            onPress={() => setSection('team')}
+          >
+            {section === 'team' && <View pointerEvents="none" style={styles.navMarker} />}
+            <WorkspaceIcon name="team" color={section === 'team' ? colors.accent.ink : colors.muted} />
+            <Text style={[styles.navLabel, section === 'team' && styles.navActive]}>Echipa</Text>
+          </ColorPressable>
           <ColorPressable
             accessibilityRole="tab"
             accessibilityLabel={hasUnread ? 'Notificari, ai notificari noi' : 'Notificari'}
@@ -383,7 +396,7 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
             style={styles.navItem}
             fill={showNotifications ? colors.accent.subtle : colors.white}
             feedbackFill={colors.accent.tint}
-            onPress={() => setShowNotifications(true)}
+            onPress={() => setSection('notifications')}
           >
             {showNotifications && <View pointerEvents="none" style={styles.navMarker} />}
             <View>
@@ -395,42 +408,10 @@ export function TasksScreen({ onExit, onOpenSecurity }: { onExit: () => void; on
         </View>
       </SafeAreaView>
 
-      <Modal visible={creating} transparent animationType="fade" onRequestClose={() => setCreating(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
-          <View accessibilityViewIsModal style={styles.dialog}>
-            <Text accessibilityRole="header" style={styles.cardTitle}>Task nou</Text>
-            <View style={styles.titleField}>
-              <TextInput
-                accessibilityLabel="Titlul task-ului"
-                autoFocus
-                maxLength={120}
-                onChangeText={setTitle}
-                onSubmitEditing={createTask}
-                placeholder="Dummy task"
-                placeholderTextColor={colors.muted}
-                returnKeyType="done"
-                style={styles.titleInput}
-                value={title}
-              />
-            </View>
-            <View style={styles.dialogActions}>
-              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setCreating(false)}>
-                <Text style={styles.label}>Anuleaza</Text>
-              </Pressable>
-              <ColorPressable
-                accessibilityRole="button"
-                disabled={!title.trim()}
-                onPress={createTask}
-                style={[styles.newButton, !title.trim() && styles.disabled]}
-                fill={colors.accent.ink}
-                feedbackFill={colors.accent.inkPressed}
-              >
-                <Text style={styles.buttonText}>Adauga</Text>
-              </ColorPressable>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      {creating && (
+        <CreateTaskSheet username={workspaceUsername} groups={[...teamGroups.values()]}
+          onClose={() => setCreating(false)} onCreate={createTask} />
+      )}
     </SafeAreaView>
   );
 }
@@ -594,34 +575,4 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: colors.danger.ink,
   },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-    backgroundColor: '#182D4F66',
-  },
-  dialog: {
-    width: '100%',
-    maxWidth: 380,
-    padding: 20,
-    gap: 16,
-    ...corners.dialog,
-    backgroundColor: '#FFFFFF',
-  },
-  titleField: {
-    borderWidth: 1,
-    ...corners.control,
-    borderColor: colors.border,
-    overflow: 'hidden',
-  },
-  titleInput: {
-    minHeight: 46,
-    paddingHorizontal: 12,
-    fontFamily: 'Inter_400Regular',
-    fontSize: 15,
-    color: colors.navy,
-  },
-  dialogActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 16 },
-  disabled: { opacity: 0.5 },
 });
