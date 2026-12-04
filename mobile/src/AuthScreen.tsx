@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { login, register } from './authApi';
 import { AuthButton, authColors, AuthPrompt, authStyles, SieEmblem } from './AuthUI';
+import { corners } from './corners';
 
 export type AuthMode = 'login' | 'register';
 
@@ -255,8 +256,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderRadius: 14,
-    borderCurve: 'continuous',
+    ...corners.control,
     borderColor: '#E2E8F0',
     overflow: 'hidden',
   },
@@ -311,8 +311,7 @@ const styles = StyleSheet.create({
     paddingLeft: 15,
     paddingRight: 7,
     borderWidth: 1,
-    borderRadius: 16,
-    borderCurve: 'continuous',
+    ...corners.control,
     borderColor: '#CBD5E1',
     overflow: 'hidden',
   },
