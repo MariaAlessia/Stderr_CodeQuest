@@ -1,13 +1,10 @@
-from fastapi import FastAPI
 from contextlib import asynccontextmanager
-from database import create_tables
-from auth import router as auth_router
 from fastapi import Depends, FastAPI
 from auth import UserResponse, get_current_user
 from auth import router as auth_router
 from database import User, create_tables
-from users import router as users_router
 from groups import router as groups_router
+from users import router as users_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
